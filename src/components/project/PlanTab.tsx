@@ -1,16 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useAuth } from '../../lib/auth'
 import { supabase } from '../../lib/supabase'
 import { toggleTask } from '../../lib/data'
 import { useDirectory } from '../../lib/directory'
 import { addDays, isoDate, today } from '../../lib/format'
 import type { Member, Task } from '../../lib/types'
-import { Empty, Field, Modal, Progress, Skeleton, useToast } from '../ui'
+import { ColorPicker, Empty, Field, Modal, Progress, Skeleton, useToast } from '../ui'
 import { Icon } from '../Icon'
 import TaskItem from '../TaskItem'
 
-export default function PlanTab({ projectId }: { projectId: string }) {
-  const { isCoordinator } = useAuth()
+export default function PlanTab({ projectId, manage }: { projectId: string; manage: boolean }) {
   const toast = useToast()
   const people = useDirectory()
   const [tasks, setTasks] = useState<Task[] | null>(null)
@@ -44,6 +42,7 @@ export default function PlanTab({ projectId }: { projectId: string }) {
       due_date: editing.due_date,
       assignee_id: editing.assignee_id || null,
       position: editing.position ?? (tasks?.length ?? 0),
+      color: editing.color ?? null,
     }
     const { error } = editing.id
       ? await supabase.from('project_tasks').update(payload).eq('id', editing.id)
@@ -71,7 +70,7 @@ export default function PlanTab({ projectId }: { projectId: string }) {
           </div>
         )}
         <span className="spacer" />
-        {isCoordinator && (
+        {manage && (
           <button className="btn ghost sm" onClick={() => setEditing({ due_date: isoDate(addDays(today(), 14)), description: '' })}>
             <Icon name="plus" />Tarea
           </button>
@@ -81,7 +80,7 @@ export default function PlanTab({ projectId }: { projectId: string }) {
       {tasks.length === 0 ? <Empty icon="tasks">Sin plan de trabajo</Empty> : (
         <div className="stack stagger">
           {tasks.map((t) => (
-            <TaskItem key={t.id} task={t} assigneeName={name(t.assignee_id) ?? (t.assignee_id ? '' : 'Equipo')} canToggle onToggle={onToggle} onEdit={isCoordinator ? (x) => setEditing(x) : undefined} />
+            <TaskItem key={t.id} task={t} assigneeName={name(t.assignee_id) ?? (t.assignee_id ? '' : 'Equipo')} canToggle onToggle={onToggle} onEdit={manage ? (x) => setEditing(x) : undefined} />
           ))}
         </div>
       )}
@@ -108,6 +107,9 @@ export default function PlanTab({ projectId }: { projectId: string }) {
                 <option value="">Todo el equipo</option>
                 {members.map((m) => <option key={m.user_id} value={m.user_id}>{name(m.user_id)}</option>)}
               </select>
+            </Field>
+            <Field label="Color" full group>
+              <ColorPicker value={editing.color ?? null} onChange={(color) => setEditing({ ...editing, color })} />
             </Field>
             <Field label="Pasos a seguir" hint="Uno por línea" full>
               <textarea className="textarea" rows={5} value={editing.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />

@@ -19,7 +19,7 @@ export default function TaskItem({ task, projectTitle, assigneeName, canToggle, 
   const steps = task.description.split('\n').map((s) => s.trim()).filter(Boolean)
   const done = !!task.done_at
   return (
-    <div className={`task${done ? ' done' : ''}`}>
+    <div className={`task${done ? ' done' : ''}${task.color ? ' tinted' : ''}`} style={task.color ? { ['--c' as string]: task.color } : undefined}>
       <button
         className={`task-check${done ? ' on' : ''}`}
         onClick={() => canToggle && onToggle(task)}
@@ -34,7 +34,7 @@ export default function TaskItem({ task, projectTitle, assigneeName, canToggle, 
           <span>{fmtDate(task.due_date)}</span>
           {projectTitle && <Link to={`/proyectos/${task.project_id}`} onClick={(e) => e.stopPropagation()} className="clamp">{projectTitle}</Link>}
           {assigneeName && <span>{assigneeName}</span>}
-          {steps.length > 0 && <span className="row" style={{ gap: 2 }}>{steps.length} pasos <Icon name={open ? 'up' : 'down'} size={13} /></span>}
+          {steps.length > 0 && <span className="row" style={{ gap: 2 }}>{steps.length} {steps.length === 1 ? 'paso' : 'pasos'} <Icon name={open ? 'up' : 'down'} size={13} /></span>}
         </div>
         {open && <ol className="steps">{steps.map((s, i) => <li key={i}>{s}</li>)}</ol>}
       </div>

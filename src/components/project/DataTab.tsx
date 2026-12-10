@@ -22,8 +22,8 @@ function csvCell(x: unknown) {
   return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
-export default function DataTab({ project, variables }: { project: Project; variables: Variable[] }) {
-  const { profile, isCoordinator } = useAuth()
+export default function DataTab({ project, variables, manage }: { project: Project; variables: Variable[]; manage: boolean }) {
+  const { profile } = useAuth()
   const toast = useToast()
   const people = useDirectory()
   const [rows, setRows] = useState<RecordRow[] | null>(null)
@@ -98,7 +98,7 @@ export default function DataTab({ project, variables }: { project: Project; vari
   if (!rows) return <Skeleton h={56} n={4} />
   if (!variables.length) return <Empty icon="database">Primero define las variables</Empty>
 
-  const canDelete = editing?.id && (isCoordinator || editing.created_by === profile?.id)
+  const canDelete = editing?.id && (manage || editing.created_by === profile?.id)
 
   return (
     <>

@@ -15,8 +15,8 @@ function when(ts: string) {
     : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }).replace('.', '') + ', ' + d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
 }
 
-export default function MessagesTab({ projectId }: { projectId: string }) {
-  const { profile, isCoordinator } = useAuth()
+export default function MessagesTab({ projectId, manage }: { projectId: string; manage: boolean }) {
+  const { profile } = useAuth()
   const toast = useToast()
   const people = useDirectory()
   const [messages, setMessages] = useState<ProjectMessage[] | null>(null)
@@ -78,7 +78,7 @@ export default function MessagesTab({ projectId }: { projectId: string }) {
                     <div className="tiny muted">{mine ? 'Tú' : name(m.user_id)}, {when(m.created_at)}</div>
                     <div className="msg-text">{m.body}</div>
                   </div>
-                  {(mine || isCoordinator) && <button className="icon-btn msg-del" onClick={() => remove(m)} aria-label="Eliminar"><Icon name="x" size={14} /></button>}
+                  {(mine || manage) && <button className="icon-btn msg-del" onClick={() => remove(m)} aria-label="Eliminar"><Icon name="x" size={14} /></button>}
                 </div>
               )
             })}

@@ -47,9 +47,9 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/proyectos" element={<Projects />} />
-        <Route path="/proyectos/nuevo" element={isCoordinator ? <ProjectEditor /> : <Navigate to="/proyectos" />} />
+        <Route path="/proyectos/nuevo" element={<ProjectEditor />} />
         <Route path="/proyectos/:id" element={<ProjectDetail />} />
-        <Route path="/proyectos/:id/editar" element={isCoordinator ? <ProjectEditor /> : <Navigate to="/proyectos" />} />
+        <Route path="/proyectos/:id/editar" element={<ProjectEditor />} />
         <Route path="/agenda" element={<Agenda />} />
         <Route path="/asesor" element={<Advisor />} />
         <Route path="/tareas" element={<Tasks />} />

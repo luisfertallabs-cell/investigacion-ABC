@@ -47,6 +47,10 @@ export interface Project {
   target_n: number | null
   status: ProjectStatus
   phase: ProjectPhase
+  color: string | null
+  drive_folder_id: string | null
+  drive_folder_url: string | null
+  created_by: string | null
   created_at: string
 }
 
@@ -89,6 +93,7 @@ export interface Task {
   due_date: string
   assignee_id: string | null
   position: number
+  color: string | null
   done_at: string | null
 }
 
@@ -134,3 +139,15 @@ export interface ProjectMessage { id: string; project_id: string; user_id: strin
 
 export interface AdvisorThread { id: string; user_id: string; project_id: string | null; title: string; created_at: string; updated_at: string }
 export interface AdvisorMessage { id: string; thread_id: string; role: 'user' | 'assistant'; content: string; author_id: string | null; created_at: string }
+
+export type DocumentKind = 'carpeta' | 'documento' | 'hoja' | 'presentacion' | 'pdf' | 'enlace'
+export interface ProjectDocument {
+  id: string
+  project_id: string
+  title: string
+  url: string
+  kind: DocumentKind
+  google_id: string | null
+  created_by: string | null
+  created_at: string
+}

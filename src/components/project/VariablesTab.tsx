@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useAuth } from '../../lib/auth'
 import { supabase } from '../../lib/supabase'
 import { VARIABLE_LIBRARY, VARIABLE_TYPES } from '../../lib/catalog'
 import { slugKey } from '../../lib/format'
@@ -10,8 +9,7 @@ import { Icon } from '../Icon'
 const typeLabel = (t: VariableType) => VARIABLE_TYPES.find((x) => x.value === t)?.label ?? t
 const needsOptions = (t?: VariableType) => t === 'opcion' || t === 'multiple'
 
-export default function VariablesTab({ projectId, variables, onChange }: { projectId: string; variables: Variable[]; onChange: () => void }) {
-  const { isCoordinator } = useAuth()
+export default function VariablesTab({ projectId, variables, onChange, manage }: { projectId: string; variables: Variable[]; onChange: () => void; manage: boolean }) {
   const toast = useToast()
   const [library, setLibrary] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
@@ -72,7 +70,7 @@ export default function VariablesTab({ projectId, variables, onChange }: { proje
 
   return (
     <>
-      {isCoordinator && (
+      {manage && (
         <div className="row" style={{ marginBottom: 18, justifyContent: 'flex-end' }}>
           <button className="btn ghost sm" onClick={() => setLibrary(true)}><Icon name="database" />Catálogo</button>
           <button className="btn primary sm" onClick={() => setEditing({ type: 'texto' })}><Icon name="plus" />Variable</button>
@@ -85,12 +83,12 @@ export default function VariablesTab({ projectId, variables, onChange }: { proje
             <thead><tr><th>Variable</th><th>Tipo</th><th>Opciones</th><th></th></tr></thead>
             <tbody>
               {variables.map((v, i) => (
-                <tr key={v.id} className={isCoordinator ? 'clickable' : ''} onClick={() => isCoordinator && setEditing({ ...v, optionsText: v.options.join('\n') })}>
+                <tr key={v.id} className={manage ? 'clickable' : ''} onClick={() => manage && setEditing({ ...v, optionsText: v.options.join('\n') })}>
                   <td><span className="strong">{v.label}</span>{v.required && <span className="chip brand" style={{ marginLeft: 8 }}>Obligatoria</span>}{v.unit && <span className="muted small"> ({v.unit})</span>}</td>
                   <td className="muted">{typeLabel(v.type)}</td>
                   <td className="muted small" style={{ whiteSpace: 'normal', maxWidth: 320 }}>{v.options.join(', ')}</td>
                   <td style={{ width: 80 }}>
-                    {isCoordinator && (
+                    {manage && (
                       <div className="row" style={{ gap: 0 }} onClick={(e) => e.stopPropagation()}>
                         <button className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Subir"><Icon name="up" /></button>
                         <button className="icon-btn" disabled={i === variables.length - 1} onClick={() => move(i, 1)} aria-label="Bajar"><Icon name="down" /></button>
