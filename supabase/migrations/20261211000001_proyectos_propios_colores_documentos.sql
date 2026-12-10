@@ -1,6 +1,7 @@
 -- Proyectos creados por cualquier usuario (quien lo crea lo administra),
 -- colores personalizados en proyectos y tareas, y documentos vinculados
 -- (carpeta de Google Drive, documentos y enlaces).
+-- Se puede ejecutar más de una vez: cada paso revisa si ya existe.
 
 -- Administración del proyecto --------------------------------------------------
 
@@ -19,12 +20,12 @@ grant execute on function public.can_manage(uuid) to authenticated;
 -- Colores (paleta de la interfaz) y carpeta de Drive --------------------------
 
 alter table public.projects
-  add column color text check (color ~ '^#[0-9a-fA-F]{6}$'),
-  add column drive_folder_id text check (char_length(drive_folder_id) <= 200),
-  add column drive_folder_url text check (drive_folder_url ~ '^https://');
+  add column if not exists color text check (color ~ '^#[0-9a-fA-F]{6}$'),
+  add column if not exists drive_folder_id text check (char_length(drive_folder_id) <= 200),
+  add column if not exists drive_folder_url text check (drive_folder_url ~ '^https://');
 
 alter table public.project_tasks
-  add column color text check (color ~ '^#[0-9a-fA-F]{6}$');
+  add column if not exists color text check (color ~ '^#[0-9a-fA-F]{6}$');
 
 -- Autor forzado; solo coordinación puede reasignar un proyecto.
 create or replace function public.guard_project()
@@ -44,6 +45,7 @@ begin
 end;
 $$;
 
+drop trigger if exists projects_guard on public.projects;
 create trigger projects_guard before insert or update on public.projects
   for each row execute function public.guard_project();
 
@@ -64,6 +66,7 @@ begin
 end;
 $$;
 
+drop trigger if exists projects_add_creator on public.projects;
 create trigger projects_add_creator after insert on public.projects
   for each row execute function public.add_project_creator();
 
@@ -133,20 +136,25 @@ $$;
 
 -- Políticas que pasan de coordinación a "quien administra" ---------------------
 
-drop policy projects_read on public.projects;
-drop policy projects_write on public.projects;
+drop policy if exists projects_read on public.projects;
+drop policy if exists projects_write on public.projects;
+drop policy if exists projects_read on public.projects;
 create policy projects_read on public.projects for select to authenticated
   using (public.is_coordinator() or created_by = auth.uid() or status = 'abierto' or public.has_any_link(id));
+drop policy if exists projects_insert on public.projects;
 create policy projects_insert on public.projects for insert to authenticated
   with check (true);
+drop policy if exists projects_update on public.projects;
 create policy projects_update on public.projects for update to authenticated
   using (public.can_manage(id)) with check (public.can_manage(id));
+drop policy if exists projects_delete on public.projects;
 create policy projects_delete on public.projects for delete to authenticated
   using (public.can_manage(id));
 
-drop policy members_insert on public.project_members;
-drop policy members_update on public.project_members;
-drop policy members_delete on public.project_members;
+drop policy if exists members_insert on public.project_members;
+drop policy if exists members_update on public.project_members;
+drop policy if exists members_delete on public.project_members;
+drop policy if exists members_insert on public.project_members;
 create policy members_insert on public.project_members for insert to authenticated
   with check (
     public.is_coordinator()
@@ -154,44 +162,56 @@ create policy members_insert on public.project_members for insert to authenticat
     or (user_id = auth.uid() and status = 'solicitado'
         and exists (select 1 from public.projects p where p.id = project_id and p.status = 'abierto'))
   );
+drop policy if exists members_update on public.project_members;
 create policy members_update on public.project_members for update to authenticated
   using (user_id = auth.uid() or public.can_manage(project_id))
   with check (user_id = auth.uid() or public.can_manage(project_id));
+drop policy if exists members_delete on public.project_members;
 create policy members_delete on public.project_members for delete to authenticated
   using (public.can_manage(project_id) or (user_id = auth.uid() and status = 'solicitado'));
 
-drop policy variables_write on public.project_variables;
+drop policy if exists variables_write on public.project_variables;
+drop policy if exists variables_write on public.project_variables;
 create policy variables_write on public.project_variables for all to authenticated
   using (public.can_manage(project_id)) with check (public.can_manage(project_id));
 
-drop policy tasks_write on public.project_tasks;
-drop policy tasks_delete on public.project_tasks;
+drop policy if exists tasks_write on public.project_tasks;
+drop policy if exists tasks_delete on public.project_tasks;
+drop policy if exists tasks_write on public.project_tasks;
 create policy tasks_write on public.project_tasks for insert to authenticated
   with check (public.can_manage(project_id));
+drop policy if exists tasks_delete on public.project_tasks;
 create policy tasks_delete on public.project_tasks for delete to authenticated
   using (public.can_manage(project_id));
 
-drop policy records_delete on public.records;
+drop policy if exists records_delete on public.records;
+drop policy if exists records_delete on public.records;
 create policy records_delete on public.records for delete to authenticated
   using (public.can_manage(project_id) or (created_by = auth.uid() and public.is_member(project_id)));
 
-drop policy ext_authors_write on public.project_external_authors;
+drop policy if exists ext_authors_write on public.project_external_authors;
+drop policy if exists ext_authors_write on public.project_external_authors;
 create policy ext_authors_write on public.project_external_authors for all to authenticated
   using (public.can_manage(project_id)) with check (public.can_manage(project_id));
 
-drop policy messages_delete on public.project_messages;
+drop policy if exists messages_delete on public.project_messages;
+drop policy if exists messages_delete on public.project_messages;
 create policy messages_delete on public.project_messages for delete to authenticated
   using (public.can_manage(project_id) or user_id = auth.uid());
 
-drop policy threads_delete on public.advisor_threads;
+drop policy if exists threads_delete on public.advisor_threads;
+drop policy if exists threads_delete on public.advisor_threads;
 create policy threads_delete on public.advisor_threads for delete to authenticated
   using (user_id = auth.uid() or (project_id is not null and public.can_manage(project_id)));
 
 -- Documentos del proyecto ------------------------------------------------------
 
-create type public.document_kind as enum ('carpeta', 'documento', 'hoja', 'presentacion', 'pdf', 'enlace');
+do $$ begin
+  create type public.document_kind as enum ('carpeta', 'documento', 'hoja', 'presentacion', 'pdf', 'enlace');
+exception when duplicate_object then null;
+end $$;
 
-create table public.project_documents (
+create table if not exists public.project_documents (
   id          uuid primary key default gen_random_uuid(),
   project_id  uuid not null references public.projects(id) on delete cascade,
   title       text not null check (char_length(title) between 1 and 200),
@@ -203,7 +223,7 @@ create table public.project_documents (
 );
 comment on table public.project_documents is 'Enlaces a documentos del proyecto. Nunca subir datos identificables de pacientes.';
 
-create index on public.project_documents (project_id, created_at desc);
+create index if not exists project_documents_project_id_created_at_idx on public.project_documents (project_id, created_at desc);
 
 create or replace function public.guard_document()
 returns trigger
@@ -222,6 +242,7 @@ begin
 end;
 $$;
 
+drop trigger if exists project_documents_guard on public.project_documents;
 create trigger project_documents_guard before insert or update on public.project_documents
   for each row execute function public.guard_document();
 
@@ -229,13 +250,17 @@ revoke execute on function public.guard_document() from public, anon, authentica
 
 alter table public.project_documents enable row level security;
 
+drop policy if exists documents_read on public.project_documents;
 create policy documents_read on public.project_documents for select to authenticated
   using (public.can_manage(project_id) or public.is_member(project_id));
+drop policy if exists documents_insert on public.project_documents;
 create policy documents_insert on public.project_documents for insert to authenticated
   with check (public.can_manage(project_id) or public.is_member(project_id));
+drop policy if exists documents_update on public.project_documents;
 create policy documents_update on public.project_documents for update to authenticated
   using (public.can_manage(project_id) or created_by = auth.uid())
   with check (public.can_manage(project_id) or (created_by = auth.uid() and public.is_member(project_id)));
+drop policy if exists documents_delete on public.project_documents;
 create policy documents_delete on public.project_documents for delete to authenticated
   using (public.can_manage(project_id) or created_by = auth.uid());
 
