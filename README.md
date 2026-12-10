@@ -13,7 +13,7 @@ Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 5. En GitHub, Settings, Pages, Source: **GitHub Actions**.
 6. Hacer push a `main`.
 7. Opcional, para el asesor: en Supabase, Edge Functions, Secrets, crear `ANTHROPIC_API_KEY` y desplegar `supabase/functions/asesor` (ver AGENTS.md, sección Asesor).
-8. Opcional, para carpetas y documentos de Google: crear un Client ID de OAuth con la Drive API habilitada y guardarlo como secret `GOOGLE_CLIENT_ID` (ver AGENTS.md, sección Google Drive).
+8. Opcional: las carpetas y documentos de Google funcionan sin configurar nada. Solo si se quiere automatizar Drive, crear un Client ID de OAuth y guardarlo como secret `GOOGLE_CLIENT_ID` (ver AGENTS.md, sección Google Drive).
 9. Registrarse en el sitio y promover al primer coordinador en el SQL Editor:
 
 ```sql
