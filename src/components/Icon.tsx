@@ -22,6 +22,10 @@ const paths: Record<string, string> = {
   chevron: 'm9 6 6 6-6 6',
   up: 'M12 19V5M6 11l6-6 6 6',
   down: 'M12 5v14M6 13l6 6 6-6',
+  send: 'M4 12 20 4l-6 16-3-7zM11 13l9-9',
+  chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
+  agenda: 'M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6zM6 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2M9 8h6M9 12h6M9 16h3',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z',
 }
 
 export function Icon({ name, size }: { name: keyof typeof paths | string; size?: number }) {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { allCongresses, isMine, matchesUser, myMemberships, projectsByIds, setMemberStatus, tasksFor, toggleTask } from '../lib/data'
+import { allCongresses, congressVisible, isMine, matchesUser, myMemberships, projectsByIds, setMemberStatus, tasksFor, toggleTask } from '../lib/data'
 import { daysUntil, firstName, fmtDate, fmtRange, greeting } from '../lib/format'
 import type { Congress, Member, Project, Task } from '../lib/types'
 import { DateBox, Deadline, Empty, Skeleton, useToast } from '../components/ui'
@@ -60,6 +60,7 @@ export default function Dashboard() {
 
   const forMe = (id: number | null) => matchesUser(id, profile.specialty_id, profile.subspecialty_id, specialties)
   const openCalls = congresses
+    .filter((c) => congressVisible(c, profile.congress_subspecialties, specialties))
     .filter((c) => (daysUntil(c.abstract_deadline) ?? -1) >= 0 || (daysUntil(c.start_date) ?? -1) >= 0)
     .sort((a, b) => (a.abstract_deadline ?? a.start_date ?? '').localeCompare(b.abstract_deadline ?? b.start_date ?? ''))
   const recCongresses = [...openCalls.filter((c) => forMe(c.specialty_id)), ...openCalls.filter((c) => !forMe(c.specialty_id))].slice(0, 3)

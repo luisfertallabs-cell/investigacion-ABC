@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useAuth } from '../../lib/auth'
+import { supabase } from '../../lib/supabase'
+import { useDirectory } from '../../lib/directory'
+import { initials } from '../../lib/format'
+import type { ProjectMessage } from '../../lib/types'
+import { Empty, Skeleton, useToast } from '../ui'
+import { Icon } from '../Icon'
+
+function when(ts: string) {
+  const d = new Date(ts)
+  const sameDay = d.toDateString() === new Date().toDateString()
+  return sameDay
+    ? d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }).replace('.', '') + ', ' + d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+}
+
+export default function MessagesTab({ projectId }: { projectId: string }) {
+  const { profile, isCoordinator } = useAuth()
+  const toast = useToast()
+  const people = useDirectory()
+  const [messages, setMessages] = useState<ProjectMessage[] | null>(null)
+  const [draft, setDraft] = useState('')
+  const end = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    supabase.from('project_messages').select('*').eq('project_id', projectId).order('created_at').limit(500)
+      .then(({ data }) => setMessages((data as ProjectMessage[]) ?? []))
+    const channel = supabase.channel(`mensajes-${projectId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'project_messages', filter: `project_id=eq.${projectId}` }, (p) => {
+        const m = p.new as ProjectMessage
+        setMessages((all) => (all?.some((x) => x.id === m.id) ? all : [...(all ?? []), m]))
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'project_messages' }, (p) => {
+        const id = (p.old as { id?: string }).id
+        setMessages((all) => all?.filter((x) => x.id !== id) ?? null)
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [projectId])
+
+  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages?.length])
+
+  async function send(e?: FormEvent) {
+    e?.preventDefault()
+    const body = draft.trim()
+    if (!body) return
+    setDraft('')
+    const { data, error } = await supabase.from('project_messages').insert({ project_id: projectId, body }).select().single()
+    if (error) { setDraft(body); return toast('No se pudo enviar') }
+    setMessages((all) => (all?.some((x) => x.id === data.id) ? all : [...(all ?? []), data as ProjectMessage]))
+  }
+
+  async function remove(m: ProjectMessage) {
+    if (!confirm('¿Eliminar mensaje?')) return
+    await supabase.from('project_messages').delete().eq('id', m.id)
+    setMessages((all) => all?.filter((x) => x.id !== m.id) ?? null)
+  }
+
+  function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+  }
+
+  if (!messages) return <Skeleton h={60} n={3} />
+  const name = (id: string | null) => people.find((p) => p.id === id)?.full_name ?? 'Integrante'
+
+  return (
+    <div className="chat">
+      <div className="chat-scroll">
+        {!messages.length ? <Empty icon="chat">Usa este espacio para acordar avances, dudas y entregas con los coautores</Empty> : (
+          <div className="stack" style={{ gap: 14 }}>
+            {messages.map((m) => {
+              const mine = m.user_id === profile?.id
+              return (
+                <div key={m.id} className={`msg${mine ? ' mine' : ''}`}>
+                  {!mine && <span className="avatar">{initials(name(m.user_id))}</span>}
+                  <div className="msg-body">
+                    <div className="tiny muted">{mine ? 'Tú' : name(m.user_id)}, {when(m.created_at)}</div>
+                    <div className="msg-text">{m.body}</div>
+                  </div>
+                  {(mine || isCoordinator) && <button className="icon-btn msg-del" onClick={() => remove(m)} aria-label="Eliminar"><Icon name="x" size={14} /></button>}
+                </div>
+              )
+            })}
+          </div>
+        )}
+        <div ref={end} />
+      </div>
+      <form className="composer" onSubmit={send}>
+        <textarea className="textarea" rows={1} placeholder="Mensaje para el equipo" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} />
+        <button className="btn primary" disabled={!draft.trim()} aria-label="Enviar"><Icon name="send" /></button>
+      </form>
+    </div>
+  )
+}

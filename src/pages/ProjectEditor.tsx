@@ -3,9 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { allCongresses } from '../lib/data'
-import { DESIGNS, PROJECT_STATUS, defaultPlan } from '../lib/catalog'
+import { DESIGNS, PROJECT_PHASES, PROJECT_STATUS, defaultPlan } from '../lib/catalog'
 import { addDays, daysUntil, fmtDate, isoDate, today } from '../lib/format'
-import type { Congress, Project, ProjectStatus } from '../lib/types'
+import type { Congress, Project, ProjectPhase, ProjectStatus } from '../lib/types'
 import { Field, Segmented, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 
@@ -17,7 +17,7 @@ export default function ProjectEditor() {
   const [congresses, setCongresses] = useState<Congress[]>([])
   const [form, setForm] = useState({
     title: '', summary: '', design: '', specialty_id: '' as string, congress_id: '' as string,
-    target_n: '' as string, status: 'abierto' as ProjectStatus,
+    target_n: '' as string, status: 'abierto' as ProjectStatus, phase: 'idea' as ProjectPhase,
   })
   const [plan, setPlan] = useState(true)
   const [deadline, setDeadline] = useState(isoDate(addDays(today(), 90)))
@@ -32,7 +32,7 @@ export default function ProjectEditor() {
         const p = data as Project
         if (p) set({
           title: p.title, summary: p.summary, design: p.design ?? '', specialty_id: p.specialty_id ? String(p.specialty_id) : '',
-          congress_id: p.congress_id ?? '', target_n: p.target_n ? String(p.target_n) : '', status: p.status,
+          congress_id: p.congress_id ?? '', target_n: p.target_n ? String(p.target_n) : '', status: p.status, phase: p.phase ?? 'idea',
         })
       })
     }
@@ -55,6 +55,7 @@ export default function ProjectEditor() {
       congress_id: form.congress_id || null,
       target_n: form.target_n ? Number(form.target_n) : null,
       status: form.status,
+      phase: form.phase,
     }
     const res = id
       ? await supabase.from('projects').update(payload).eq('id', id).select().single()
@@ -120,6 +121,11 @@ export default function ProjectEditor() {
           </Field>
           <Field label="Muestra meta" hint="Número de pacientes">
             <input className="input" type="number" min={1} value={form.target_n} onChange={(e) => set({ target_n: e.target.value })} />
+          </Field>
+          <Field label="Fase">
+            <select className="select" value={form.phase} onChange={(e) => set({ phase: e.target.value as ProjectPhase })}>
+              {PROJECT_PHASES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+            </select>
           </Field>
           <Field label="Estado" full group>
             <Segmented value={form.status} options={Object.entries(PROJECT_STATUS).map(([value, label]) => ({ value: value as ProjectStatus, label }))} onChange={(s) => set({ status: s })} />

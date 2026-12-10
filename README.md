@@ -1,6 +1,6 @@
 # Investigación ABC
 
-Plataforma de investigación para residentes de cirugía del Centro Médico ABC: bases de datos de pacientes por proyecto, tareas con fechas límite y calendario de congresos.
+Plataforma de investigación para residentes de cirugía del Centro Médico ABC: bases de datos de pacientes por proyecto, proyectos por fases con roles y fechas límite, agenda personal, calendario compartido por grupo, asesor de investigación con IA y calendario de congresos.
 
 Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 
@@ -12,7 +12,8 @@ Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 4. En GitHub, Settings, Secrets and variables, Actions, Repository secrets, crear `SUPABASE_URL` y `SUPABASE_ANON_KEY` (Supabase, Project Settings, API).
 5. En GitHub, Settings, Pages, Source: **GitHub Actions**.
 6. Hacer push a `main`.
-7. Registrarse en el sitio y promover al primer coordinador en el SQL Editor:
+7. Opcional, para el asesor: en Supabase, Edge Functions, Secrets, crear `ANTHROPIC_API_KEY` y desplegar `supabase/functions/asesor` (ver AGENTS.md, sección Asesor).
+8. Registrarse en el sitio y promover al primer coordinador en el SQL Editor:
 
 ```sql
 update public.profiles set role = 'coordinador'

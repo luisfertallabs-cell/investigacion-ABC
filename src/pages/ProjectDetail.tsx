@@ -3,22 +3,26 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { requestJoin, setMemberStatus } from '../lib/data'
-import { PROJECT_STATUS } from '../lib/catalog'
+import { PROJECT_PHASES, PROJECT_STATUS } from '../lib/catalog'
 import { fmtDate, fmtRange } from '../lib/format'
-import type { Congress, Member, Project, Variable } from '../lib/types'
+import type { Congress, Member, Project, ProjectPhase, Variable } from '../lib/types'
 import { Deadline, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import PlanTab from '../components/project/PlanTab'
 import DataTab from '../components/project/DataTab'
 import VariablesTab from '../components/project/VariablesTab'
 import TeamTab from '../components/project/TeamTab'
+import MessagesTab from '../components/project/MessagesTab'
+import AdvisorTab from '../components/project/AdvisorTab'
 
-type Tab = 'plan' | 'datos' | 'variables' | 'equipo'
+type Tab = 'plan' | 'datos' | 'variables' | 'equipo' | 'mensajes' | 'asesor'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan' },
   { id: 'datos', label: 'Base de datos' },
   { id: 'variables', label: 'Variables' },
-  { id: 'equipo', label: 'Equipo' },
+  { id: 'equipo', label: 'Equipo y roles' },
+  { id: 'mensajes', label: 'Mensajes' },
+  { id: 'asesor', label: 'Asesor' },
 ]
 
 export default function ProjectDetail() {
@@ -63,6 +67,7 @@ export default function ProjectDetail() {
 
   const isMember = membership?.status === 'aceptado'
   const full = isCoordinator || isMember
+  const phaseIndex = PROJECT_PHASES.findIndex((p) => p.value === project.phase)
 
   async function respond(status: 'aceptado' | 'rechazado') {
     const { error } = await setMemberStatus(id, profile!.id, status)
@@ -77,6 +82,14 @@ export default function ProjectDetail() {
     if (error) return toast('No se pudo enviar')
     toast('Solicitud enviada')
     load()
+  }
+
+  async function setPhase(phase: ProjectPhase) {
+    if (!isCoordinator || phase === project!.phase) return
+    const { error } = await supabase.from('projects').update({ phase }).eq('id', id)
+    if (error) return toast('No se pudo guardar')
+    setProject({ ...project!, phase })
+    toast('Fase actualizada')
   }
 
   async function cancelRequest() {
@@ -99,7 +112,7 @@ export default function ProjectDetail() {
         {isCoordinator && <Link to={`/proyectos/${id}/editar`} className="btn ghost"><Icon name="edit" />Editar</Link>}
       </div>
 
-      <div className={full ? 'grid two' : 'stack'} style={{ marginBottom: 28, gridTemplateColumns: full ? '1.6fr 1fr' : undefined }}>
+      <div className={full ? 'grid two detail-top' : 'stack'} style={{ marginBottom: 28 }}>
         {project.summary && (
           <div className="card flat">
             <p style={{ whiteSpace: 'pre-line', color: 'var(--ink-2)' }}>{project.summary}</p>
@@ -125,6 +138,29 @@ export default function ProjectDetail() {
             )}
           </div>
         )}
+      </div>
+
+      <div className="phases card flat" style={{ marginBottom: 28 }}>
+        <div className="row" style={{ marginBottom: 12 }}>
+          <span className="tiny muted">Fase del proyecto</span>
+          <span className="spacer" />
+          <span className="small strong">{PROJECT_PHASES[phaseIndex]?.label}</span>
+        </div>
+        <div className="phase-track" role="list">
+          {PROJECT_PHASES.map((p, i) => (
+            <button
+              key={p.value}
+              role="listitem"
+              className={`phase${i < phaseIndex ? ' past' : ''}${i === phaseIndex ? ' now' : ''}`}
+              onClick={() => setPhase(p.value)}
+              disabled={!isCoordinator}
+              title={isCoordinator ? `Cambiar a ${p.label}` : p.label}
+            >
+              <i />
+              <span>{p.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {!full && (
@@ -158,6 +194,8 @@ export default function ProjectDetail() {
             {tab === 'datos' && <DataTab project={project} variables={variables} />}
             {tab === 'variables' && <VariablesTab projectId={id} variables={variables} onChange={loadVariables} />}
             {tab === 'equipo' && <TeamTab project={project} />}
+            {tab === 'mensajes' && <MessagesTab projectId={id} />}
+            {tab === 'asesor' && <AdvisorTab projectId={id} />}
           </div>
         </>
       )}

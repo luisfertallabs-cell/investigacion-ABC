@@ -6,6 +6,7 @@ import { GENDERS } from '../lib/catalog'
 import { initials, parseDate, today } from '../lib/format'
 import type { Profile, Role } from '../lib/types'
 import { Empty, Skeleton, useToast } from '../components/ui'
+import GroupsPanel from '../components/GroupsPanel'
 
 function age(birth: string | null) {
   if (!birth) return ''
@@ -21,6 +22,7 @@ export default function Team() {
   const [people, setPeople] = useState<Profile[] | null>(null)
   const [query, setQuery] = useState('')
   const [spec, setSpec] = useState('')
+  const [view, setView] = useState<'personas' | 'grupos'>('personas')
 
   const load = () => supabase.from('profiles').select('*').order('full_name').then(({ data }) => setPeople((data as Profile[]) ?? []))
   useEffect(() => { load() }, [])
@@ -48,7 +50,12 @@ export default function Team() {
         </div>
       </div>
 
-      {!people ? <Skeleton h={56} n={5} /> : !list.length ? <Empty icon="users">Sin resultados</Empty> : (
+      <div className="tabs">
+        <button className={view === 'personas' ? 'on' : ''} onClick={() => setView('personas')}>Personas</button>
+        <button className={view === 'grupos' ? 'on' : ''} onClick={() => setView('grupos')}>Grupos y calendarios</button>
+      </div>
+
+      {view === 'grupos' ? <GroupsPanel people={people ?? []} /> : !people ? <Skeleton h={56} n={5} /> : !list.length ? <Empty icon="users">Sin resultados</Empty> : (
         <div className="table-wrap">
           <table>
             <thead><tr><th>Nombre</th><th>Año</th><th>Especialidad</th><th>Género</th><th>Edad</th><th>Rol</th></tr></thead>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { matchesUser, myMemberships, tasksFor } from '../lib/data'
-import { MEMBER_STATUS, PROJECT_STATUS } from '../lib/catalog'
+import { MEMBER_STATUS, PROJECT_STATUS, phaseLabel } from '../lib/catalog'
 import type { Congress, Member, Project, Task } from '../lib/types'
 import { Deadline, Empty, Progress, Skeleton } from '../components/ui'
 import { Icon } from '../components/Icon'
@@ -82,6 +82,7 @@ export default function Projects() {
               <Link key={p.id} to={`/proyectos/${p.id}`} className="card link" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="row wrap" style={{ gap: 6 }}>
                   <span className={`chip ${p.status === 'abierto' ? 'ok' : p.status === 'en_curso' ? 'brand' : ''}`}>{PROJECT_STATUS[p.status]}</span>
+                  <span className="chip outline">{phaseLabel(p.phase)}</span>
                   {st && st !== 'aceptado' && <span className="chip soon">{MEMBER_STATUS[st]}</span>}
                   {tab === 'disponibles' && forMe && <span className="chip brand">Tu área</span>}
                 </div>

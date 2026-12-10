@@ -58,3 +58,14 @@ export function matchesUser(target: number | null, spec: number | null, sub: num
 export function isMine(task: Task, uid: string) {
   return !task.assignee_id || task.assignee_id === uid
 }
+
+/**
+ * Congresos visibles para el usuario: generales, de especialidades troncales
+ * (cirugía general, urología, vascular, etc.) y solo las subespecialidades que activó.
+ */
+export function congressVisible(c: Congress, followed: number[] | null | undefined, specialties: Specialty[]) {
+  if (!c.specialty_id) return true
+  const parent = parentOf(specialties)(c.specialty_id)
+  if (parent === null) return true
+  return (followed ?? []).includes(c.specialty_id)
+}

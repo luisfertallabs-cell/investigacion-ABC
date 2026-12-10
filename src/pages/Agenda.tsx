@@ -1,0 +1,232 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../lib/auth'
+import { supabase } from '../lib/supabase'
+import { isMine, myMemberships, tasksFor, toggleTask } from '../lib/data'
+import { AGENDA_CATEGORIES } from '../lib/catalog'
+import { daysUntil, fmtDate, isoDate, today } from '../lib/format'
+import type { AgendaCategory, AgendaItem, Task } from '../lib/types'
+import { Deadline, Empty, Field, Modal, Skeleton, useToast } from '../components/ui'
+import { Icon } from '../components/Icon'
+import CalendarView from '../components/agenda/CalendarView'
+
+type View = 'pendientes' | 'calendario'
+type Filter = AgendaCategory | 'todas'
+
+export default function Agenda() {
+  const [params, setParams] = useSearchParams()
+  const view = (params.get('v') as View) || 'pendientes'
+  return (
+    <>
+      <div className="page-head">
+        <h1>Agenda</h1>
+      </div>
+      <div className="tabs">
+        <button className={view === 'pendientes' ? 'on' : ''} onClick={() => setParams({}, { replace: true })}>Pendientes</button>
+        <button className={view === 'calendario' ? 'on' : ''} onClick={() => setParams({ v: 'calendario' }, { replace: true })}>Calendario</button>
+      </div>
+      <div className="page" key={view}>{view === 'pendientes' ? <Pendientes /> : <CalendarView />}</div>
+    </>
+  )
+}
+
+function Pendientes() {
+  const { profile } = useAuth()
+  const toast = useToast()
+  const [items, setItems] = useState<AgendaItem[] | null>(null)
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [filter, setFilter] = useState<Filter>('todas')
+  const [quick, setQuick] = useState('')
+  const [quickCat, setQuickCat] = useState<AgendaCategory>('dia')
+  const [editing, setEditing] = useState<Partial<AgendaItem> | null>(null)
+  const [showDone, setShowDone] = useState(false)
+
+  async function load() {
+    if (!profile) return
+    const { data } = await supabase.from('agenda_items').select('*').order('due_date', { nullsFirst: false }).order('created_at')
+    setItems((data as AgendaItem[]) ?? [])
+    const ms = await myMemberships(profile.id)
+    const ids = ms.filter((m) => m.status === 'aceptado').map((m) => m.project_id)
+    const ts = await tasksFor(ids)
+    setTasks(ts.filter((t) => !t.done_at && isMine(t, profile.id)))
+  }
+  useEffect(() => { load() }, [profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    const title = quick.trim()
+    if (!title) return
+    const category = filter === 'todas' ? quickCat : filter
+    const { data, error } = await supabase.from('agenda_items').insert({ title, category, due_date: isoDate(today()) }).select().single()
+    if (error) return toast(error.message)
+    setItems((all) => [...(all ?? []), data as AgendaItem])
+    setQuick('')
+  }
+
+  async function toggle(it: AgendaItem) {
+    const done_at = it.done_at ? null : new Date().toISOString()
+    setItems((all) => all!.map((x) => (x.id === it.id ? { ...x, done_at } : x)))
+    const { error } = await supabase.from('agenda_items').update({ done_at }).eq('id', it.id)
+    if (error) { toast('No se pudo guardar'); load() }
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    if (!editing?.title?.trim()) return
+    const payload = {
+      title: editing.title.trim(), category: editing.category ?? 'dia', notes: editing.notes ?? '',
+      due_date: editing.due_date || null, due_time: editing.due_time || null,
+    }
+    const { error } = editing.id
+      ? await supabase.from('agenda_items').update(payload).eq('id', editing.id)
+      : await supabase.from('agenda_items').insert(payload)
+    if (error) return toast(error.message)
+    setEditing(null); load()
+  }
+
+  async function remove() {
+    if (!editing?.id) return
+    await supabase.from('agenda_items').delete().eq('id', editing.id)
+    setEditing(null); load()
+  }
+
+  async function clearDone() {
+    if (!confirm('¿Eliminar todos los pendientes completados de esta vista?')) return
+    const ids = done.map((d) => d.id)
+    await supabase.from('agenda_items').delete().in('id', ids)
+    load()
+  }
+
+  async function onToggleTask(t: Task) {
+    await toggleTask(t)
+    setTasks((all) => all.filter((x) => x.id !== t.id))
+    toast('Etapa completada')
+  }
+
+  if (!items) return <Skeleton h={56} n={5} />
+
+  const scoped = items.filter((i) => filter === 'todas' || i.category === filter)
+  const pending = scoped.filter((i) => !i.done_at)
+  const done = scoped.filter((i) => i.done_at)
+  const count = (c: Filter) => items.filter((i) => !i.done_at && (c === 'todas' || i.category === c)).length
+  const showTasks = (filter === 'todas' || filter === 'investigacion') && tasks.length > 0
+  const groups = [
+    { label: 'Vencidos', items: pending.filter((i) => (daysUntil(i.due_date) ?? 0) < 0) },
+    { label: 'Hoy', items: pending.filter((i) => daysUntil(i.due_date) === 0) },
+    { label: 'Próximos', items: pending.filter((i) => (daysUntil(i.due_date) ?? -1) > 0) },
+    { label: 'Sin fecha', items: pending.filter((i) => !i.due_date) },
+  ]
+  const hint = AGENDA_CATEGORIES.find((c) => c.value === (filter === 'todas' ? quickCat : filter))?.hint
+
+  return (
+    <>
+      <div className="cat-filter">
+        {([{ value: 'todas', label: 'Todas' }, ...AGENDA_CATEGORIES] as { value: Filter; label: string }[]).map((c) => (
+          <button key={c.value} className={filter === c.value ? 'on' : ''} onClick={() => setFilter(c.value)}>
+            {c.value !== 'todas' && <i className={`dot cat-${c.value}`} />}{c.label}
+            {count(c.value) > 0 && <span className="count">{count(c.value)}</span>}
+          </button>
+        ))}
+      </div>
+
+      <form className="quick-add" onSubmit={add}>
+        <Icon name="plus" />
+        <input placeholder="Agregar pendiente para hoy" value={quick} onChange={(e) => setQuick(e.target.value)} aria-label="Nuevo pendiente" />
+        {filter === 'todas' && (
+          <select className="select" value={quickCat} onChange={(e) => setQuickCat(e.target.value as AgendaCategory)} aria-label="Categoría">
+            {AGENDA_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+        )}
+        <button type="button" className="icon-btn" onClick={() => setEditing({ title: quick, category: filter === 'todas' ? quickCat : filter, due_date: isoDate(today()), notes: '' })} aria-label="Más detalles"><Icon name="edit" /></button>
+      </form>
+      {hint && <div className="tiny muted" style={{ margin: '-14px 0 22px 4px' }}>{hint}</div>}
+
+      {showTasks && (
+        <section className="section" style={{ marginTop: 0, marginBottom: 30 }}>
+          <div className="section-head"><h2>Etapas de tus proyectos</h2><Link to="/tareas">Ver todas</Link></div>
+          <div className="stack stagger">
+            {tasks.slice(0, 4).map((t) => (
+              <div key={t.id} className="agenda-item">
+                <button className="task-check" onClick={() => onToggleTask(t)} aria-label="Marcar hecha" />
+                <i className="dot cat-investigacion" />
+                <Link to={`/proyectos/${t.project_id}`} className="agenda-title" style={{ color: 'inherit' }}>{t.title}</Link>
+                <Deadline date={t.due_date} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!pending.length && !showTasks ? <Empty icon="check">{scoped.length ? 'Todo tachado' : 'Sin pendientes'}</Empty> : (
+        groups.filter((g) => g.items.length).map((g) => (
+          <section key={g.label} className="section" style={{ marginTop: 0, marginBottom: 28 }}>
+            <div className="section-head"><h2>{g.label}</h2><span className="muted small">{g.items.length}</span></div>
+            <div className="stack stagger">
+              {g.items.map((it) => <Row key={it.id} item={it} onToggle={toggle} onEdit={setEditing} />)}
+            </div>
+          </section>
+        ))
+      )}
+
+      {done.length > 0 && (
+        <section className="section">
+          <div className="row">
+            <button className="btn quiet sm" onClick={() => setShowDone(!showDone)} style={{ marginLeft: -10 }}>
+              {showDone ? 'Ocultar' : 'Ver'} tachados ({done.length})
+            </button>
+            <span className="spacer" />
+            {showDone && <button className="btn danger sm" onClick={clearDone}>Limpiar</button>}
+          </div>
+          {showDone && <div className="stack stagger" style={{ marginTop: 12 }}>{done.map((it) => <Row key={it.id} item={it} onToggle={toggle} onEdit={setEditing} />)}</div>}
+        </section>
+      )}
+
+      {editing && (
+        <Modal title={editing.id ? 'Editar pendiente' : 'Nuevo pendiente'} onClose={() => setEditing(null)} footer={<>
+          {editing.id && <button className="btn danger" onClick={remove} style={{ marginRight: 'auto' }}>Eliminar</button>}
+          <button className="btn ghost" onClick={() => setEditing(null)}>Cancelar</button>
+          <button className="btn primary" form="agenda-form" disabled={!editing.title?.trim()}>Guardar</button>
+        </>}>
+          <form id="agenda-form" onSubmit={save} className="form-grid">
+            <Field label="Pendiente" required full><input className="input" value={editing.title ?? ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} autoFocus /></Field>
+            <Field label="Categoría" full group>
+              <div className="segmented">
+                {AGENDA_CATEGORIES.map((c) => (
+                  <button type="button" key={c.value} className={editing.category === c.value ? 'on' : ''} onClick={() => setEditing({ ...editing, category: c.value })}>
+                    <i className={`dot cat-${c.value}`} />{c.label}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label="Fecha"><input className="input" type="date" value={editing.due_date ?? ''} onChange={(e) => setEditing({ ...editing, due_date: e.target.value })} /></Field>
+            <Field label="Hora"><input className="input" type="time" value={editing.due_time?.slice(0, 5) ?? ''} onChange={(e) => setEditing({ ...editing, due_time: e.target.value })} /></Field>
+            <Field label="Notas" hint={editing.category === 'evolucion' ? 'Identifica al paciente solo con folio o cama' : undefined} full>
+              <textarea className="textarea" rows={4} value={editing.notes ?? ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} />
+            </Field>
+          </form>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+function Row({ item, onToggle, onEdit }: { item: AgendaItem; onToggle: (i: AgendaItem) => void; onEdit: (i: AgendaItem) => void }) {
+  const done = !!item.done_at
+  const cat = AGENDA_CATEGORIES.find((c) => c.value === item.category)
+  return (
+    <div className={`agenda-item${done ? ' done' : ''}`}>
+      <button className={`task-check${done ? ' on' : ''}`} onClick={() => onToggle(item)} aria-label={done ? 'Marcar pendiente' : 'Tachar'}>
+        {done && <Icon name="check" />}
+      </button>
+      <i className={`dot cat-${item.category}`} title={cat?.label} />
+      <div className="agenda-title" onClick={() => onEdit(item)}>
+        <span>{item.title}</span>
+        {(item.notes || item.due_time) && (
+          <span className="tiny muted agenda-sub">{[item.due_time?.slice(0, 5), item.notes.split('\n')[0]].filter(Boolean).join(', ')}</span>
+        )}
+      </div>
+      {item.due_date && !done && daysUntil(item.due_date) !== 0 ? <Deadline date={item.due_date} /> : item.due_date && done ? <span className="tiny muted">{fmtDate(item.due_date)}</span> : null}
+      <button className="icon-btn" onClick={() => onEdit(item)} aria-label="Editar"><Icon name="edit" /></button>
+    </div>
+  )
+}

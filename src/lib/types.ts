@@ -2,6 +2,9 @@ export type Role = 'residente' | 'coordinador'
 export type Gender = 'femenino' | 'masculino' | 'no_binario' | 'prefiero_no_decir'
 export type ProjectStatus = 'abierto' | 'en_curso' | 'cerrado'
 export type MemberStatus = 'invitado' | 'solicitado' | 'aceptado' | 'rechazado'
+export type ProjectPhase = 'idea' | 'protocolo' | 'comite' | 'recoleccion' | 'analisis' | 'redaccion' | 'envio' | 'revision' | 'publicado'
+export type AgendaCategory = 'investigacion' | 'clase' | 'evolucion' | 'dia'
+export type EventKind = 'clase' | 'sesion' | 'guardia' | 'examen' | 'investigacion' | 'reunion' | 'otro'
 export type VariableType = 'texto' | 'numero' | 'entero' | 'fecha' | 'si_no' | 'opcion' | 'multiple'
 
 export interface Specialty { id: number; name: string; parent_id: number | null; position: number }
@@ -15,6 +18,7 @@ export interface Profile {
   subspecialty_id: number | null
   residency_year: number | null
   role: Role
+  congress_subspecialties: number[]
   created_at: string
 }
 
@@ -42,10 +46,28 @@ export interface Project {
   congress_id: string | null
   target_n: number | null
   status: ProjectStatus
+  phase: ProjectPhase
   created_at: string
 }
 
-export interface Member { project_id: string; user_id: string; status: MemberStatus; created_at: string; responded_at: string | null }
+export interface Member {
+  project_id: string
+  user_id: string
+  status: MemberStatus
+  role: string | null
+  author_order: number | null
+  created_at: string
+  responded_at: string | null
+}
+
+export interface ExternalAuthor {
+  id: string
+  project_id: string
+  full_name: string
+  affiliation: string | null
+  role: string | null
+  author_order: number | null
+}
 
 export interface Variable {
   id: string
@@ -79,3 +101,36 @@ export interface RecordRow {
   created_at: string
   updated_at: string
 }
+
+export interface AgendaItem {
+  id: string
+  user_id: string
+  category: AgendaCategory
+  title: string
+  notes: string
+  due_date: string | null
+  due_time: string | null
+  done_at: string | null
+  created_at: string
+}
+
+export interface Group { id: string; name: string; description: string; created_at: string }
+export interface GroupMember { group_id: string; user_id: string }
+
+export interface CalendarEvent {
+  id: string
+  group_id: string | null
+  title: string
+  description: string
+  kind: EventKind
+  event_date: string
+  start_time: string | null
+  end_time: string | null
+  location: string | null
+  created_by: string | null
+}
+
+export interface ProjectMessage { id: string; project_id: string; user_id: string | null; body: string; created_at: string }
+
+export interface AdvisorThread { id: string; user_id: string; project_id: string | null; title: string; created_at: string; updated_at: string }
+export interface AdvisorMessage { id: string; thread_id: string; role: 'user' | 'assistant'; content: string; author_id: string | null; created_at: string }

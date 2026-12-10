@@ -1,4 +1,4 @@
-import type { Gender, MemberStatus, ProjectStatus, VariableType } from './types'
+import type { AgendaCategory, EventKind, Gender, MemberStatus, ProjectPhase, ProjectStatus, VariableType } from './types'
 import { addDays, isoDate, today } from './format'
 
 export const GENDERS: { value: Gender; label: string }[] = [
@@ -13,6 +13,51 @@ export const PROJECT_STATUS: Record<ProjectStatus, string> = {
   en_curso: 'En curso',
   cerrado: 'Cerrado',
 }
+
+export const PROJECT_PHASES: { value: ProjectPhase; label: string }[] = [
+  { value: 'idea', label: 'Idea' },
+  { value: 'protocolo', label: 'Protocolo' },
+  { value: 'comite', label: 'Comité de ética' },
+  { value: 'recoleccion', label: 'Recolección' },
+  { value: 'analisis', label: 'Análisis' },
+  { value: 'redaccion', label: 'Redacción' },
+  { value: 'envio', label: 'Envío' },
+  { value: 'revision', label: 'Revisión por pares' },
+  { value: 'publicado', label: 'Publicado' },
+]
+
+export const phaseLabel = (p: ProjectPhase | null | undefined) => PROJECT_PHASES.find((x) => x.value === p)?.label ?? ''
+
+// Sugerencias; el coordinador puede escribir cualquier rol.
+export const MEMBER_ROLES = [
+  'Investigador principal',
+  'Primer autor',
+  'Autor de correspondencia',
+  'Coautor',
+  'Revisión de literatura',
+  'Recolección de datos',
+  'Análisis estadístico',
+  'Redacción',
+  'Asesor metodológico',
+  'Revisión final',
+]
+
+export const AGENDA_CATEGORIES: { value: AgendaCategory; label: string; hint: string }[] = [
+  { value: 'investigacion', label: 'Investigación', hint: 'Lecturas, captura, redacción' },
+  { value: 'clase', label: 'Clase', hint: 'Sesiones, temas, exámenes' },
+  { value: 'evolucion', label: 'Notas de evolución', hint: 'Usa folio o cama, nunca nombre ni expediente' },
+  { value: 'dia', label: 'Notas del día', hint: 'Pendientes generales' },
+]
+
+export const EVENT_KINDS: { value: EventKind; label: string }[] = [
+  { value: 'clase', label: 'Clase' },
+  { value: 'sesion', label: 'Sesión' },
+  { value: 'guardia', label: 'Guardia' },
+  { value: 'examen', label: 'Examen' },
+  { value: 'investigacion', label: 'Investigación' },
+  { value: 'reunion', label: 'Reunión' },
+  { value: 'otro', label: 'Otro' },
+]
 
 export const MEMBER_STATUS: Record<MemberStatus, string> = {
   invitado: 'Invitación',
