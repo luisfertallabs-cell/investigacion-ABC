@@ -8,8 +8,10 @@ Lee este documento completo antes de modificar el proyecto.
 
 | Rol | Qué hace |
 | --- | --- |
-| Residente | Se registra, define especialidad y subespecialidad, acepta invitaciones o solicita unirse a proyectos abiertos, captura pacientes, marca tareas como hechas, escribe en los mensajes del proyecto, usa agenda, calendario de sus grupos y asesor, consulta congresos y activa subespecialidades. |
-| Coordinador | Todo lo anterior, más crear y editar proyectos, cambiar su fase, definir variables, generar el plan de trabajo, invitar residentes, asignar roles y orden de autoría, agregar coautores externos, aceptar solicitudes, administrar congresos, crear grupos, publicar eventos para todos y asignar roles de usuario. |
+| Residente | Se registra, define especialidad y subespecialidad, crea sus propios proyectos (y los administra como investigador principal), acepta invitaciones o solicita unirse a proyectos abiertos, captura pacientes, marca tareas como hechas, escribe en los mensajes del proyecto, usa agenda, calendario de sus grupos y asesor, consulta congresos y activa subespecialidades. |
+| Coordinador | Todo lo anterior, más administrar cualquier proyecto: editarlo, cambiar su fase, definir variables, generar el plan de trabajo, invitar residentes, asignar roles y orden de autoría, agregar coautores externos, aceptar solicitudes, administrar congresos, crear grupos, publicar eventos para todos y asignar roles de usuario. |
+
+Quien crea un proyecto lo administra (`can_manage(project)`: coordinador o `projects.created_by`): edita datos, color y fase, plan, variables, equipo, coautores y documentos. Al crearlo queda como integrante aceptado con rol "Investigador principal" y orden de autoría 1 (salvo si es coordinador). En el frontend se usa `canManage(project, uid, isCoordinator)` de `src/lib/data.ts`.
 
 Todo usuario nuevo es `residente`. El rol solo lo cambia un coordinador (pantalla Equipo) o el SQL Editor de Supabase.
 
@@ -55,6 +57,8 @@ src/lib/format.ts              fechas, días restantes, urgencia, slug de variab
 src/lib/types.ts               tipos de las tablas
 src/lib/advisor.ts             cliente SSE de la Edge Function asesor
 src/lib/stats.ts               tamaño de muestra (dos proporciones, dos medias, una proporción, casos y controles)
+src/lib/google.ts              Google Drive en el navegador (Identity Services, alcance drive.file): carpeta, documentos, compartir
+src/lib/templates.ts           plantillas de Google Docs prellenadas (protocolo, resumen, artículo, en blanco)
 src/components/ui.tsx          Modal, Toast, Field, Segmented, Deadline, DateBox, Progress, Skeleton, Empty
 src/components/Markdown.tsx    markdown seguro sin HTML para respuestas del asesor
 src/components/GroupsPanel.tsx grupos y sus integrantes (pantalla Equipo)
@@ -63,7 +67,7 @@ src/components/advisor/        AdvisorChat (conversación con streaming), Resear
 src/components/Layout.tsx      barra lateral, barra móvil, contadores de pendientes
 src/components/TaskItem.tsx    tarea con casilla, fecha, pasos desplegables
 src/components/ProfileSteps.tsx pasos de datos personales y residencia (registro, onboarding, perfil)
-src/components/project/        PlanTab, DataTab, VariablesTab, TeamTab (autores y roles), MessagesTab, AdvisorTab
+src/components/project/        PlanTab, DataTab, VariablesTab, TeamTab (autores y roles), DocumentsTab, MessagesTab, AdvisorTab
 src/pages/                     Login, Register, Recover, UpdatePassword, Onboarding, Setup,
                                Dashboard, Agenda, Advisor, Projects, ProjectDetail, ProjectEditor,
                                Tasks, Congresses, Profile, Team
@@ -81,15 +85,16 @@ supabase/functions/asesor/     Edge Function del asesor de investigación
    1. Pendientes personales por categoría (Investigación, Clase, Notas de evolución, Notas del día) con captura rápida para hoy, fecha y hora opcionales, notas y casilla para tacharlos. Agrupados en Vencidos, Hoy, Próximos y Sin fecha; los tachados se ocultan y pueden limpiarse. En Investigación también aparecen las etapas de proyecto asignadas.
    2. Calendario mensual con capas activables: eventos de grupo, pendientes propios, etapas de proyectos y congresos (fechas y cierre de envío). Los integrantes de un grupo publican eventos (clase, sesión, guardia, examen, reunión) en su calendario; solo coordinación publica para todos.
 5. **Asesor**: conversaciones personales con un asesor de investigación (perfil de investigador con maestría y doctorado en ciencias médicas) con streaming y búsqueda de literatura; pestaña Herramientas con calculadoras de tamaño de muestra, guías EQUATOR y recursos.
-6. **Proyectos**: pestañas Mis proyectos, Disponibles (ordenados por afinidad) y Todos (coordinador). Cada tarjeta muestra estado, fase, avance del plan y la siguiente fecha.
-7. **Detalle de proyecto**: introducción, congreso objetivo con fecha de envío, muestra meta y barra de 9 fases (Idea, Protocolo, Comité de ética, Recolección, Análisis, Redacción, Envío, Revisión por pares, Publicado) que el coordinador cambia con un clic. Quien no participa ve aceptar o rechazar (invitación), retirar (solicitud) o "Me interesa" (proyecto abierto). Integrantes y coordinadores ven pestañas:
-   1. Plan: etapas con fecha límite, responsable y pasos a seguir (una línea por paso).
+6. **Proyectos**: botón Nuevo proyecto para todos; pestañas Mis proyectos, Disponibles (ordenados por afinidad) y Todos (coordinador). Cada tarjeta muestra estado, fase, avance del plan, la siguiente fecha y el color elegido.
+7. **Detalle de proyecto**: introducción, congreso objetivo con fecha de envío, muestra meta y barra de 9 fases (Idea, Protocolo, Comité de ética, Recolección, Análisis, Redacción, Envío, Revisión por pares, Publicado) que quien administra cambia con un clic. Quien no participa ve aceptar o rechazar (invitación), retirar (solicitud) o "Me interesa" (proyecto abierto). Integrantes y quien administra ven pestañas:
+   1. Plan: etapas con título, fecha límite, responsable, color y pasos a seguir (una línea por paso).
    2. Base de datos: captura por folio con formulario generado desde las variables, validación de obligatorios y tipos, búsqueda, avance contra muestra meta y exportación CSV (UTF 8 con BOM, compatible con Excel, SPSS, R).
    3. Variables: catálogo quirúrgico precargado (demografía, cirugía, desenlaces) y variables personalizadas; reordenables.
-   4. Equipo y roles: autores ordenados por orden de autoría con su rol (sugerencias en `MEMBER_ROLES`), coautores externos sin cuenta, línea de autores copiable; el coordinador invita (residentes afines primero), acepta solicitudes y asigna roles.
-   5. Mensajes: conversación del equipo en tiempo real (Supabase Realtime).
-   6. Asesor: discusiones con el asesor que conoce el proyecto (fase, plan, atrasos, variables, equipo); las ven todos los integrantes.
-8. **Nuevo proyecto** (coordinador): al crear puede generar un plan de 7 etapas distribuido desde hoy hasta la fecha de envío (si eligió congreso, se toma su fecha límite). Después redirige a Variables.
+   4. Equipo y roles: autores ordenados por orden de autoría con su rol (sugerencias en `MEMBER_ROLES`), coautores externos sin cuenta, línea de autores copiable; quien administra invita (por omisión solo residentes de su mismo departamento, es decir su especialidad troncal, `departmentOf`; afines primero), acepta solicitudes y asigna roles.
+   5. Documentos: carpeta del proyecto en Google Drive (crear, compartir con los integrantes o vincular una existente), nuevos documentos de Google Docs desde plantillas prellenadas con autores, diseño, variables y cronograma, y enlaces manuales a cualquier archivo. Sin `VITE_GOOGLE_CLIENT_ID` solo se pueden vincular enlaces.
+   6. Mensajes: conversación del equipo en tiempo real (Supabase Realtime).
+   7. Asesor: discusiones con el asesor que conoce el proyecto (fase, plan, atrasos, variables, equipo); las ven todos los integrantes.
+8. **Nuevo proyecto** (cualquier usuario): título, área, color y demás datos; al crear puede generar un plan de 7 etapas distribuido desde hoy hasta la fecha de envío (si eligió congreso, se toma su fecha límite). Después redirige a Variables.
 9. **Tareas**: agrupadas en Vencidas, Esta semana, Próximas y Completadas; filtro por proyecto; el coordinador alterna Mías o Todas.
 10. **Congresos**: Convocatorias abiertas (por fecha límite), Próximos y Pasados; filtro "Mi área"; etiqueta "Por confirmar" cuando la fuente no es oficial. Por omisión solo se muestran congresos generales y de especialidades troncales (cirugía general, urología, vascular, etc.); los de subespecialidad (colorrectal, bariátrica, mínima invasión, pared abdominal...) aparecen solo si el usuario los activa en "Subespecialidades" (`profiles.congress_subspecialties`, función `congressVisible`). El coordinador puede marcar "Ver todos" para administrarlos.
 11. **Perfil**: editar datos y residencia (afecta recomendaciones), salir.
@@ -107,6 +112,7 @@ Migraciones en `supabase/migrations/` (orden por nombre):
 2. `20261110000002_catalogos.sql`: especialidades, subespecialidades y congresos iniciales.
 3. `20261210000001_agenda_grupos_asesor.sql`: agenda, grupos, calendario, fases, roles, coautores externos, mensajes, asesor y preferencias de congresos.
 4. `20261210000002_congresos_2027.sql`: congresos 2027 de cirugía general, urología, vascular y subespecialidades.
+5. `20261211000001_proyectos_propios_colores_documentos.sql`: `can_manage`, proyectos creados por cualquier usuario, colores, carpeta de Drive, `project_documents` y RPC `project_member_emails`.
 
 ### Tablas
 
@@ -126,14 +132,15 @@ Migraciones en `supabase/migrations/` (orden por nombre):
 | `project_external_authors` | Coautores sin cuenta: nombre, adscripción, rol, orden de autoría |
 | `project_messages` | Mensajes del equipo por proyecto |
 | `advisor_threads`, `advisor_messages` | Conversaciones con el asesor, personales (`project_id` nulo) o de proyecto |
+| `project_documents` | Documentos del proyecto: título, URL (https), tipo (`carpeta`, `documento`, `hoja`, `presentacion`, `pdf`, `enlace`), id de Google |
 
-Columnas agregadas: `projects.phase` (enum de 9 fases), `project_members.role` y `author_order`, `profiles.congress_subspecialties`.
+Columnas agregadas: `projects.phase` (enum de 9 fases), `project_members.role` y `author_order`, `profiles.congress_subspecialties`, `projects.color`, `projects.drive_folder_id`, `projects.drive_folder_url`, `project_tasks.color` (hexadecimal `#RRGGBB`; paleta `COLORS` en `catalog.ts`, sin rojo ni ámbar para no confundir con urgencia).
 
 Tipos de variable: `texto`, `numero`, `entero`, `fecha`, `si_no`, `opcion`, `multiple`.
 
 ### Seguridad (RLS activo en todas las tablas)
 
-Funciones `security definer`: `is_coordinator()`, `is_member(project)` (aceptado), `has_any_link(project)`, `is_group_member(group)`, `can_read_thread(thread)`.
+Funciones `security definer`: `is_coordinator()`, `can_manage(project)` (coordinador o creador), `is_member(project)` (aceptado), `has_any_link(project)`, `is_group_member(group)`, `can_read_thread(thread)`.
 
 | Tabla | Lectura | Escritura |
 | --- | --- | --- |
@@ -141,24 +148,26 @@ Funciones `security definer`: `is_coordinator()`, `is_member(project)` (aceptado
 | `profiles` | titular y coordinador (protege género y nacimiento) | titular o coordinador; trigger impide cambiar `role` salvo coordinador |
 | `directory()` RPC | autenticados: solo id, nombre, especialidad, año, rol | no aplica |
 | `congresses` | autenticados | coordinador |
-| `projects` | coordinador, proyectos abiertos, o vinculados | coordinador |
-| `project_members` | propio, coordinador o integrantes del proyecto | coordinador invita; residente solo puede insertar `solicitado` en proyecto abierto; trigger: residente solo pasa de `invitado` a `aceptado` o `rechazado` |
-| `project_variables` | coordinador, vinculados o proyecto abierto | coordinador |
-| `project_tasks` | coordinador o integrante | coordinador crea, edita, borra; integrante solo cambia `done_at` (trigger) |
-| `records` | coordinador o integrante | integrante o coordinador; `created_by` forzado a `auth.uid()`; borrar solo autor o coordinador |
+| `projects` | coordinador, creador, proyectos abiertos, o vinculados | cualquier autenticado crea (`created_by` forzado); editar o borrar `can_manage`; solo coordinador reasigna |
+| `project_members` | propio, coordinador o integrantes del proyecto | coordinador libre; `can_manage` invita (solo `invitado`), acepta o rechaza solicitudes, asigna rol y orden, quita; residente solo inserta `solicitado` en proyecto abierto y pasa su invitación a `aceptado` o `rechazado` |
+| `project_variables` | coordinador, vinculados o proyecto abierto | `can_manage` |
+| `project_tasks` | coordinador o integrante | `can_manage` crea, edita (incluido color), borra; integrante solo cambia `done_at` (trigger) |
+| `records` | coordinador o integrante | integrante o coordinador; `created_by` forzado a `auth.uid()`; borrar autor o `can_manage` |
 | `agenda_items` | solo el titular (ni coordinación) | solo el titular; `user_id` forzado |
 | `groups`, `group_members` | coordinador o integrante del grupo | coordinador |
 | `calendar_events` | todos si `group_id` nulo; si no, integrantes del grupo o coordinador | integrante del grupo o coordinador; para todos solo coordinador; editar o borrar autor o coordinador; `created_by` forzado |
-| `project_external_authors` | coordinador o integrante | coordinador |
-| `project_messages` | coordinador o integrante | coordinador o integrante (`user_id` forzado); borrar autor o coordinador |
+| `project_external_authors` | coordinador o integrante | `can_manage` |
+| `project_messages` | coordinador o integrante | coordinador o integrante (`user_id` forzado); borrar autor o `can_manage` |
 | `advisor_threads` | titular; si es de proyecto, también integrantes y coordinador | titular; crear de proyecto solo con acceso |
 | `advisor_messages` | quien puede leer el hilo (`can_read_thread`) | nadie desde el cliente; solo la Edge Function con service role |
+| `project_documents` | integrante o `can_manage` | integrante o `can_manage` agrega (`created_by` forzado, solo https); editar o borrar autor o `can_manage` |
+| `project_member_emails(p)` RPC | correos de integrantes aceptados, solo para integrantes o `can_manage` (para compartir la carpeta de Drive) | no aplica |
 
-El trigger `guard_member_update` ya impide que un residente cambie `role` o `author_order`.
+El trigger `guard_member_update` impide que un integrante cambie su propio `role` o `author_order` y que quien administra acepte una invitación en nombre de otro.
 
 Los triggers permiten todo cuando `auth.uid()` es nulo (SQL Editor o service role), lo que hace posible promover al primer coordinador.
 
-Las políticas se probaron en Postgres 16 con un esquema `auth` simulado: escalamiento de rol, autoaceptación, lectura cruzada de registros y suplantación de autor quedan bloqueados. Las de la migración de diciembre 2026 también: agenda ajena, eventos de grupos ajenos, publicar para todos sin ser coordinador, mensajes y asesor de proyectos ajenos, residente cambiando su rol y mensajes del asesor insertados desde el cliente.
+Las políticas se probaron en Postgres 16 con un esquema `auth` simulado: escalamiento de rol, autoaceptación, lectura cruzada de registros y suplantación de autor quedan bloqueados. Las de la migración de diciembre 2026 también: agenda ajena, eventos de grupos ajenos, publicar para todos sin ser coordinador, mensajes y asesor de proyectos ajenos, residente cambiando su rol y mensajes del asesor insertados desde el cliente. Las de proyectos propios (33 casos): creador forzado y agregado como investigador principal, integrante sin permiso de editar proyecto, tareas, color ni equipo, creador sin poder aceptar invitaciones ajenas ni reasignar el proyecto, documentos y correos invisibles para invitados pendientes y ajenos, URL no https rechazada, y coordinador que crea sin volverse autor.
 
 ### Agregar una migración
 
@@ -168,12 +177,13 @@ Crear `supabase/migrations/AAAAMMDDHHMMSS_descripcion.sql`, con RLS para toda ta
 
 ### Secrets de GitHub Actions (Settings, Secrets and variables, Actions, Repository secrets)
 
-Solo se necesitan dos:
+Se necesitan dos; el tercero es opcional:
 
 | Secret | Uso |
 | --- | --- |
 | `SUPABASE_URL` | Build del frontend (`VITE_SUPABASE_URL`) |
 | `SUPABASE_ANON_KEY` | Build del frontend (`VITE_SUPABASE_ANON_KEY`); es pública por diseño, la protección es RLS |
+| `GOOGLE_CLIENT_ID` | Opcional. Build del frontend (`VITE_GOOGLE_CLIENT_ID`); Client ID de OAuth para Google Drive. Es público por diseño; no existe client secret en este flujo |
 
 Nunca usar la `service_role` key en el frontend.
 
@@ -194,6 +204,17 @@ El asesor necesita desplegar `supabase/functions/asesor` y una clave de Anthropi
 
 La función valida la sesión, lee o crea el hilo con el cliente del usuario (RLS decide el acceso), arma el contexto del proyecto, llama a Claude con pensamiento adaptativo, búsqueda web (`web_search_20260318`, hasta 5 por respuesta), respaldo automático ante rechazos (`fallbacks: "default"`) y caché del prompt de sistema, transmite la respuesta por SSE y guarda los mensajes con service role. Nunca exponer `ANTHROPIC_API_KEY` en el frontend.
 
+### Google Drive (opcional)
+
+Permite crear la carpeta del proyecto y documentos de Google Docs desde la pestaña Documentos. Sin configurarlo, la pestaña solo guarda enlaces.
+
+1. En console.cloud.google.com crear un proyecto y habilitar **Google Drive API**.
+2. Pantalla de consentimiento de OAuth: tipo externo (o interno si el hospital usa Google Workspace), alcance `https://www.googleapis.com/auth/drive.file`. Es un alcance no sensible: la app solo ve los archivos que ella misma crea; no requiere verificación de Google.
+3. Credenciales, Crear ID de cliente de OAuth, tipo Aplicación web. En Orígenes autorizados de JavaScript agregar `https://usuario.github.io` (y `http://localhost:5173` para desarrollo). No se necesitan URI de redirección.
+4. Guardar el Client ID como secret `GOOGLE_CLIENT_ID` en GitHub y volver a desplegar.
+
+Cada usuario autoriza con su propia cuenta de Google. La carpeta y los documentos viven en el Drive de quien los crea y se comparten como editor con los correos de los integrantes aceptados. Con `drive.file`, solo quien creó la carpeta puede crear documentos dentro de ella desde la app; si otro integrante crea un documento, se guarda en su propio Drive, se comparte con el equipo y queda listado en el proyecto. Los correos de los integrantes solo se envían a Google al compartir, por acción del usuario.
+
 ### Supabase Auth
 
 En Authentication, URL Configuration: Site URL y Redirect URLs con la URL de GitHub Pages (ej. `https://usuario.github.io/investigacion-ABC/`).
@@ -213,5 +234,5 @@ npm run build                 # typecheck y build
 2. Validación de `records.data` contra `project_variables` en base de datos.
 3. Bitácora de auditoría de cambios en registros.
 4. Revisar fechas de congresos marcados "Por confirmar" (ASMBS, ASCRS, EHS, IFSO 2027; AMCG, SMU y SMACVE 2027 aún sin fechas) y agregar fechas límite de envío cuando se publiquen.
-5. Permitir que el investigador principal (rol de integrante) edite plan y equipo de su proyecto sin ser coordinador.
+5. Permitir que el creador transfiera la administración del proyecto a otro integrante (hoy solo coordinación reasigna `created_by`).
 6. Exportar el plan del proyecto a calendario (ICS).

@@ -14,6 +14,18 @@ export const PROJECT_STATUS: Record<ProjectStatus, string> = {
   cerrado: 'Cerrado',
 }
 
+// Paleta para personalizar proyectos y tareas; evita rojo y ámbar (urgencia).
+export const COLORS: { value: string; label: string }[] = [
+  { value: '#0072CE', label: 'Azul' },
+  { value: '#0B4F8A', label: 'Marino' },
+  { value: '#138A8A', label: 'Turquesa' },
+  { value: '#2F8F5B', label: 'Verde' },
+  { value: '#7A5AF5', label: 'Violeta' },
+  { value: '#C2417A', label: 'Rosa' },
+  { value: '#B08A3E', label: 'Arena' },
+  { value: '#55657A', label: 'Grafito' },
+]
+
 export const PROJECT_PHASES: { value: ProjectPhase; label: string }[] = [
   { value: 'idea', label: 'Idea' },
   { value: 'protocolo', label: 'Protocolo' },

@@ -60,7 +60,7 @@ export default function Projects() {
     <>
       <div className="page-head">
         <h1>Proyectos</h1>
-        {isCoordinator && <Link to="/proyectos/nuevo" className="btn primary"><Icon name="plus" />Nuevo proyecto</Link>}
+        <Link to="/proyectos/nuevo" className="btn primary"><Icon name="plus" />Nuevo proyecto</Link>
       </div>
 
       <div className="tabs">
@@ -79,7 +79,7 @@ export default function Projects() {
             const congress = congresses.find((c) => c.id === p.congress_id)
             const forMe = matchesUser(p.specialty_id, profile.specialty_id, profile.subspecialty_id, specialties)
             return (
-              <Link key={p.id} to={`/proyectos/${p.id}`} className="card link" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <Link key={p.id} to={`/proyectos/${p.id}`} className={`card link${p.color ? ' tinted' : ''}`} style={{ display: 'flex', flexDirection: 'column', gap: 14, ...(p.color ? { ['--c' as string]: p.color } : {}) }}>
                 <div className="row wrap" style={{ gap: 6 }}>
                   <span className={`chip ${p.status === 'abierto' ? 'ok' : p.status === 'en_curso' ? 'brand' : ''}`}>{PROJECT_STATUS[p.status]}</span>
                   <span className="chip outline">{phaseLabel(p.phase)}</span>

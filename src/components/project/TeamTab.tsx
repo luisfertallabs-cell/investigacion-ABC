@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../../lib/auth'
 import { supabase } from '../../lib/supabase'
-import { matchesUser } from '../../lib/data'
+import { departmentOf, matchesUser } from '../../lib/data'
 import { useDirectory } from '../../lib/directory'
 import { MEMBER_ROLES, MEMBER_STATUS } from '../../lib/catalog'
 import { initials } from '../../lib/format'
@@ -12,8 +12,8 @@ import { Icon } from '../Icon'
 interface Author { key: string; name: string; sub: string; role: string | null; order: number | null; member?: Member; external?: ExternalAuthor }
 interface Editing { member?: Member; external?: Partial<ExternalAuthor>; role: string; order: string; full_name: string; affiliation: string }
 
-export default function TeamTab({ project }: { project: Project }) {
-  const { isCoordinator, specialties, specialtyName } = useAuth()
+export default function TeamTab({ project, manage }: { project: Project; manage: boolean }) {
+  const { profile, specialties, specialtyName } = useAuth()
   const toast = useToast()
   const people = useDirectory()
   const [members, setMembers] = useState<Member[] | null>(null)
@@ -21,6 +21,7 @@ export default function TeamTab({ project }: { project: Project }) {
   const [inviting, setInviting] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const [query, setQuery] = useState('')
+  const [sameDept, setSameDept] = useState(true)
   const [editing, setEditing] = useState<Editing | null>(null)
 
   async function load() {
@@ -96,13 +97,19 @@ export default function TeamTab({ project }: { project: Project }) {
   const unassigned = authors.filter((a) => !a.role).length
 
   const linked = new Set(members.map((m) => m.user_id))
+  const myDept = departmentOf(profile?.specialty_id, specialties)
   const candidates = people
-    .filter((p) => p.role === 'residente' && !linked.has(p.id) && p.full_name.toLowerCase().includes(query.toLowerCase()))
-    .map((p) => ({ ...p, match: matchesUser(project.specialty_id, p.specialty_id, p.subspecialty_id, specialties) }))
-    .sort((a, b) => Number(b.match) - Number(a.match) || a.full_name.localeCompare(b.full_name))
+    .filter((p) => p.role === 'residente' && p.id !== profile?.id && !linked.has(p.id) && p.full_name.toLowerCase().includes(query.toLowerCase()))
+    .map((p) => ({
+      ...p,
+      dept: myDept !== null && departmentOf(p.specialty_id, specialties) === myDept,
+      match: matchesUser(project.specialty_id, p.specialty_id, p.subspecialty_id, specialties),
+    }))
+    .filter((p) => !sameDept || myDept === null || p.dept)
+    .sort((a, b) => Number(b.dept) - Number(a.dept) || Number(b.match) - Number(a.match) || a.full_name.localeCompare(b.full_name))
   const order: Member['status'][] = ['solicitado', 'invitado', 'rechazado']
 
-  const edit = (a: Author) => isCoordinator && setEditing({
+  const edit = (a: Author) => manage && setEditing({
     member: a.member, external: a.external, role: a.role ?? '', order: a.order ? String(a.order) : '',
     full_name: a.external?.full_name ?? '', affiliation: a.external?.affiliation ?? '',
   })
@@ -115,7 +122,7 @@ export default function TeamTab({ project }: { project: Project }) {
     <>
       <div className="section-head">
         <h2>Autores y roles</h2>
-        {isCoordinator && (
+        {manage && (
           <div className="row" style={{ gap: 8 }}>
             <button className="btn ghost sm" onClick={() => setEditing({ external: {}, role: 'Coautor', order: '', full_name: '', affiliation: '' })}><Icon name="plus" />Coautor externo</button>
             <button className="btn primary sm" onClick={() => setInviting(true)}><Icon name="plus" />Invitar</button>
@@ -129,12 +136,12 @@ export default function TeamTab({ project }: { project: Project }) {
           <button className="btn quiet sm" onClick={copyByline}>Copiar</button>
         </div>
       )}
-      {isCoordinator && unassigned > 0 && <div className="small" style={{ color: 'var(--soon)', marginBottom: 14 }}>{unassigned === 1 ? '1 integrante sin rol asignado' : `${unassigned} integrantes sin rol asignado`}</div>}
+      {manage && unassigned > 0 && <div className="small" style={{ color: 'var(--soon)', marginBottom: 14 }}>{unassigned === 1 ? '1 integrante sin rol asignado' : `${unassigned} integrantes sin rol asignado`}</div>}
 
       {authors.length === 0 ? <Empty icon="users">Sin integrantes</Empty> : (
         <div className="stack stagger">
           {authors.map((a) => (
-            <div key={a.key} className={`card row wrap author${isCoordinator ? ' editable' : ''}`} style={{ padding: 16 }} onClick={() => edit(a)}>
+            <div key={a.key} className={`card row wrap author${manage ? ' editable' : ''}`} style={{ padding: 16 }} onClick={() => edit(a)}>
               <span className="author-order">{a.order ?? ''}</span>
               <span className={`avatar${a.external ? ' ext' : ''}`}>{initials(a.name)}</span>
               <div style={{ flex: 1, minWidth: 180 }}>
@@ -143,7 +150,7 @@ export default function TeamTab({ project }: { project: Project }) {
               </div>
               {a.role ? <span className="chip brand">{a.role}</span> : <span className="chip outline">Sin rol</span>}
               {a.external && <span className="chip outline">Externo</span>}
-              {isCoordinator && a.member && (
+              {manage && a.member && (
                 <button className="icon-btn" onClick={(e) => { e.stopPropagation(); removeMember(a.member!) }} aria-label="Quitar"><Icon name="x" /></button>
               )}
             </div>
@@ -151,7 +158,7 @@ export default function TeamTab({ project }: { project: Project }) {
         </div>
       )}
 
-      {isCoordinator && pending.length > 0 && (
+      {manage && pending.length > 0 && (
         <section className="section">
           <div className="section-head"><h2>Invitaciones y solicitudes</h2></div>
           <div className="stack stagger">
@@ -207,7 +214,13 @@ export default function TeamTab({ project }: { project: Project }) {
           <button className="btn ghost" onClick={() => setInviting(false)}>Cancelar</button>
           <button className="btn primary" disabled={!picked.length} onClick={invite}>Invitar {picked.length || ''}</button>
         </>}>
-          <input className="input" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} style={{ marginBottom: 14 }} autoFocus />
+          <input className="input" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} style={{ marginBottom: 10 }} autoFocus />
+          {myDept !== null && (
+            <label className="check small" style={{ marginBottom: 12 }}>
+              <input type="checkbox" checked={sameDept} onChange={(e) => setSameDept(e.target.checked)} />
+              <span>Solo {specialtyName(myDept)}</span>
+            </label>
+          )}
           <div className="stack" style={{ gap: 6, maxHeight: 380, overflow: 'auto' }}>
             {candidates.length === 0 && <div className="muted small">Sin residentes disponibles</div>}
             {candidates.map((p) => (

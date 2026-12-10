@@ -1,6 +1,6 @@
 # Investigación ABC
 
-Plataforma de investigación para residentes de cirugía del Centro Médico ABC: bases de datos de pacientes por proyecto, proyectos por fases con roles y fechas límite, agenda personal, calendario compartido por grupo, asesor de investigación con IA y calendario de congresos.
+Plataforma de investigación para residentes de cirugía del Centro Médico ABC: bases de datos de pacientes por proyecto, proyectos propios por fases con colores, roles, fechas límite y documentos en Google Drive, agenda personal, calendario compartido por grupo, asesor de investigación con IA y calendario de congresos.
 
 Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 
@@ -13,7 +13,8 @@ Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 5. En GitHub, Settings, Pages, Source: **GitHub Actions**.
 6. Hacer push a `main`.
 7. Opcional, para el asesor: en Supabase, Edge Functions, Secrets, crear `ANTHROPIC_API_KEY` y desplegar `supabase/functions/asesor` (ver AGENTS.md, sección Asesor).
-8. Registrarse en el sitio y promover al primer coordinador en el SQL Editor:
+8. Opcional, para carpetas y documentos de Google: crear un Client ID de OAuth con la Drive API habilitada y guardarlo como secret `GOOGLE_CLIENT_ID` (ver AGENTS.md, sección Google Drive).
+9. Registrarse en el sitio y promover al primer coordinador en el SQL Editor:
 
 ```sql
 update public.profiles set role = 'coordinador'

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import { daysUntil, fmtDate, relative, urgency } from '../lib/format'
+import { COLORS } from '../lib/catalog'
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -103,6 +104,21 @@ export function Segmented<T extends string | number>({ value, options, onChange 
         <button type="button" key={String(o.value)} role="radio" aria-checked={value === o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
+      ))}
+    </div>
+  )
+}
+
+export function ColorPicker({ value, onChange, allowNone = true }: { value: string | null; onChange: (c: string | null) => void; allowNone?: boolean }) {
+  return (
+    <div className="swatches" role="radiogroup">
+      {allowNone && (
+        <button type="button" role="radio" aria-checked={!value} aria-label="Sin color" title="Sin color"
+          className={`swatch none${!value ? ' on' : ''}`} onClick={() => onChange(null)} />
+      )}
+      {COLORS.map((c) => (
+        <button key={c.value} type="button" role="radio" aria-checked={value === c.value} aria-label={c.label} title={c.label}
+          className={`swatch${value === c.value ? ' on' : ''}`} style={{ ['--c' as string]: c.value }} onClick={() => onChange(c.value)} />
       ))}
     </div>
   )

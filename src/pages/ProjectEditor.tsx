@@ -2,22 +2,23 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { allCongresses } from '../lib/data'
+import { allCongresses, canManage } from '../lib/data'
 import { DESIGNS, PROJECT_PHASES, PROJECT_STATUS, defaultPlan } from '../lib/catalog'
 import { addDays, daysUntil, fmtDate, isoDate, today } from '../lib/format'
 import type { Congress, Project, ProjectPhase, ProjectStatus } from '../lib/types'
-import { Field, Segmented, useToast } from '../components/ui'
+import { ColorPicker, Field, Segmented, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 
 export default function ProjectEditor() {
   const { id } = useParams()
   const nav = useNavigate()
   const toast = useToast()
-  const { specialties } = useAuth()
+  const { specialties, profile, isCoordinator } = useAuth()
   const [congresses, setCongresses] = useState<Congress[]>([])
   const [form, setForm] = useState({
     title: '', summary: '', design: '', specialty_id: '' as string, congress_id: '' as string,
     target_n: '' as string, status: 'abierto' as ProjectStatus, phase: 'idea' as ProjectPhase,
+    color: null as string | null,
   })
   const [plan, setPlan] = useState(true)
   const [deadline, setDeadline] = useState(isoDate(addDays(today(), 90)))
@@ -30,9 +31,10 @@ export default function ProjectEditor() {
     if (id) {
       supabase.from('projects').select('*').eq('id', id).single().then(({ data }) => {
         const p = data as Project
+        if (p && !canManage(p, profile?.id, isCoordinator)) { nav(`/proyectos/${id}`, { replace: true }); return }
         if (p) set({
           title: p.title, summary: p.summary, design: p.design ?? '', specialty_id: p.specialty_id ? String(p.specialty_id) : '',
-          congress_id: p.congress_id ?? '', target_n: p.target_n ? String(p.target_n) : '', status: p.status, phase: p.phase ?? 'idea',
+          congress_id: p.congress_id ?? '', target_n: p.target_n ? String(p.target_n) : '', status: p.status, phase: p.phase ?? 'idea', color: p.color,
         })
       })
     }
@@ -56,6 +58,7 @@ export default function ProjectEditor() {
       target_n: form.target_n ? Number(form.target_n) : null,
       status: form.status,
       phase: form.phase,
+      color: form.color,
     }
     const res = id
       ? await supabase.from('projects').update(payload).eq('id', id).select().single()
@@ -127,6 +130,9 @@ export default function ProjectEditor() {
               {PROJECT_PHASES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
             </select>
           </Field>
+          <Field label="Color" full group>
+            <ColorPicker value={form.color} onChange={(color) => set({ color })} />
+          </Field>
           <Field label="Estado" full group>
             <Segmented value={form.status} options={Object.entries(PROJECT_STATUS).map(([value, label]) => ({ value: value as ProjectStatus, label }))} onChange={(s) => set({ status: s })} />
           </Field>
@@ -150,7 +156,7 @@ export default function ProjectEditor() {
         )}
 
         {error && <p className="error" style={{ marginTop: 14 }}>{error}</p>}
-        <div className="row" style={{ marginTop: 24 }}>
+        <div className="row wrap" style={{ marginTop: 24, justifyContent: 'flex-end' }}>
           {id && <button type="button" className="btn danger" onClick={remove}><Icon name="trash" />Eliminar</button>}
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={() => nav(-1)}>Cancelar</button>

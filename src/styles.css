@@ -157,7 +157,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .grid.auto { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
 @media (max-width: 900px) { .grid.two, .grid.three { grid-template-columns: 1fr; } }
 .section { margin-top: 40px; }
-.section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; gap: 12px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
 .section-head a { font-size: 13px; font-weight: 500; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .row { display: flex; align-items: center; gap: 12px; }
@@ -619,3 +619,33 @@ tbody tr.clickable { cursor: pointer; }
 
 .result { display: flex; gap: 36px; flex-wrap: wrap; margin-top: 22px; padding: 18px 20px; border-radius: 14px; background: var(--brand-softer); animation: fade 0.5s var(--ease); }
 @media (min-width: 901px) { .grid.two.detail-top { grid-template-columns: 1.6fr 1fr; } }
+
+/* Colores personalizados ------------------------------------------------- */
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.swatch {
+  width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; padding: 0;
+  background: var(--c); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px transparent;
+  transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease);
+}
+.swatch:hover { transform: scale(1.08); }
+.swatch.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--c); }
+.swatch.none { --c: var(--muted); background: transparent; border: 1.5px dashed var(--line); }
+.swatch.none.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--muted); }
+.card.tinted { border-top: 4px solid var(--c); }
+.task.tinted { box-shadow: inset 4px 0 0 var(--c); }
+.project-title { position: relative; }
+.project-title[style]::before {
+  content: ''; display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--c); margin-right: 12px; vertical-align: 0.15em;
+}
+
+/* Documentos ------------------------------------------------------------ */
+.doc-icon {
+  width: 38px; height: 38px; border-radius: 12px; flex: none; display: grid; place-items: center;
+  background: var(--brand-soft); color: var(--brand-deep);
+}
+.doc-row { transition: transform 0.45s var(--ease), box-shadow 0.45s var(--ease); }
+.doc-row:hover { transform: translateY(-1px); box-shadow: var(--shadow-lg); }
+.check.option { align-items: flex-start; padding: 10px 12px; border-radius: 12px; transition: background 0.35s var(--ease); }
+.check.option.on { background: var(--brand-softer); }
+.check.option input { margin-top: 3px; flex: none; }

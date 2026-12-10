@@ -69,3 +69,14 @@ export function congressVisible(c: Congress, followed: number[] | null | undefin
   if (parent === null) return true
   return (followed ?? []).includes(c.specialty_id)
 }
+
+/** Coordinación administra todo; quien creó un proyecto administra el suyo. */
+export function canManage(project: { created_by: string | null } | null | undefined, uid: string | undefined, isCoordinator: boolean) {
+  return isCoordinator || (!!project && !!uid && project.created_by === uid)
+}
+
+/** Departamento de una persona: la especialidad troncal de su especialidad. */
+export function departmentOf(specialtyId: number | null | undefined, specialties: Specialty[]) {
+  if (!specialtyId) return null
+  return parentOf(specialties)(specialtyId) ?? specialtyId
+}

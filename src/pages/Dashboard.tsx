@@ -87,7 +87,7 @@ export default function Dashboard() {
           <div className="eyebrow">{fmtDate(new Date().toISOString().slice(0, 10), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
           <h1>{greeting()}, {firstName(profile.full_name)}</h1>
         </div>
-        {isCoordinator && <Link to="/proyectos/nuevo" className="btn primary"><Icon name="plus" />Nuevo proyecto</Link>}
+        <Link to="/proyectos/nuevo" className="btn primary"><Icon name="plus" />Nuevo proyecto</Link>
       </div>
 
       {loading ? <Skeleton h={96} n={3} /> : (

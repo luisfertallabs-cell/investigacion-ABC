@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { requestJoin, setMemberStatus } from '../lib/data'
+import { canManage, requestJoin, setMemberStatus } from '../lib/data'
 import { PROJECT_PHASES, PROJECT_STATUS } from '../lib/catalog'
 import { fmtDate, fmtRange } from '../lib/format'
 import type { Congress, Member, Project, ProjectPhase, Variable } from '../lib/types'
@@ -14,13 +14,15 @@ import VariablesTab from '../components/project/VariablesTab'
 import TeamTab from '../components/project/TeamTab'
 import MessagesTab from '../components/project/MessagesTab'
 import AdvisorTab from '../components/project/AdvisorTab'
+import DocumentsTab from '../components/project/DocumentsTab'
 
-type Tab = 'plan' | 'datos' | 'variables' | 'equipo' | 'mensajes' | 'asesor'
+type Tab = 'plan' | 'datos' | 'variables' | 'equipo' | 'documentos' | 'mensajes' | 'asesor'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan' },
   { id: 'datos', label: 'Base de datos' },
   { id: 'variables', label: 'Variables' },
   { id: 'equipo', label: 'Equipo y roles' },
+  { id: 'documentos', label: 'Documentos' },
   { id: 'mensajes', label: 'Mensajes' },
   { id: 'asesor', label: 'Asesor' },
 ]
@@ -66,7 +68,8 @@ export default function ProjectDetail() {
   }
 
   const isMember = membership?.status === 'aceptado'
-  const full = isCoordinator || isMember
+  const manage = canManage(project, profile.id, isCoordinator)
+  const full = manage || isMember
   const phaseIndex = PROJECT_PHASES.findIndex((p) => p.value === project.phase)
 
   async function respond(status: 'aceptado' | 'rechazado') {
@@ -85,7 +88,7 @@ export default function ProjectDetail() {
   }
 
   async function setPhase(phase: ProjectPhase) {
-    if (!isCoordinator || phase === project!.phase) return
+    if (!manage || phase === project!.phase) return
     const { error } = await supabase.from('projects').update({ phase }).eq('id', id)
     if (error) return toast('No se pudo guardar')
     setProject({ ...project!, phase })
@@ -107,9 +110,9 @@ export default function ProjectDetail() {
             {project.design && <span className="chip outline">{project.design}</span>}
             {project.specialty_id && <span className="chip outline">{specialtyName(project.specialty_id)}</span>}
           </div>
-          <h1>{project.title}</h1>
+          <h1 className="project-title" style={project.color ? { ['--c' as string]: project.color } : undefined}>{project.title}</h1>
         </div>
-        {isCoordinator && <Link to={`/proyectos/${id}/editar`} className="btn ghost"><Icon name="edit" />Editar</Link>}
+        {manage && <Link to={`/proyectos/${id}/editar`} className="btn ghost"><Icon name="edit" />Editar</Link>}
       </div>
 
       <div className={full ? 'grid two detail-top' : 'stack'} style={{ marginBottom: 28 }}>
@@ -153,8 +156,8 @@ export default function ProjectDetail() {
               role="listitem"
               className={`phase${i < phaseIndex ? ' past' : ''}${i === phaseIndex ? ' now' : ''}`}
               onClick={() => setPhase(p.value)}
-              disabled={!isCoordinator}
-              title={isCoordinator ? `Cambiar a ${p.label}` : p.label}
+              disabled={!manage}
+              title={manage ? `Cambiar a ${p.label}` : p.label}
             >
               <i />
               <span>{p.label}</span>
@@ -167,7 +170,7 @@ export default function ProjectDetail() {
         <div className="card row wrap" style={{ marginBottom: 28 }}>
           <div style={{ flex: 1, minWidth: 200 }}>
             {membership?.status === 'invitado' && <><div className="strong">Te invitaron a este proyecto</div><div className="muted small">Al aceptar verás el plan y la base de datos</div></>}
-            {membership?.status === 'solicitado' && <><div className="strong">Solicitud enviada</div><div className="muted small">El coordinador la revisará</div></>}
+            {membership?.status === 'solicitado' && <><div className="strong">Solicitud enviada</div><div className="muted small">Quien administra el proyecto la revisará</div></>}
             {membership?.status === 'rechazado' && <div className="muted">No participas en este proyecto</div>}
             {!membership && <><div className="strong">¿Te interesa?</div><div className="muted small">{variables.length} variables a capturar</div></>}
           </div>
@@ -190,11 +193,12 @@ export default function ProjectDetail() {
             ))}
           </div>
           <div className="page" key={tab}>
-            {tab === 'plan' && <PlanTab projectId={id} />}
-            {tab === 'datos' && <DataTab project={project} variables={variables} />}
-            {tab === 'variables' && <VariablesTab projectId={id} variables={variables} onChange={loadVariables} />}
-            {tab === 'equipo' && <TeamTab project={project} />}
-            {tab === 'mensajes' && <MessagesTab projectId={id} />}
+            {tab === 'plan' && <PlanTab projectId={id} manage={manage} />}
+            {tab === 'datos' && <DataTab project={project} variables={variables} manage={manage} />}
+            {tab === 'variables' && <VariablesTab projectId={id} variables={variables} onChange={loadVariables} manage={manage} />}
+            {tab === 'equipo' && <TeamTab project={project} manage={manage} />}
+            {tab === 'documentos' && <DocumentsTab project={project} manage={manage} onProject={setProject} />}
+            {tab === 'mensajes' && <MessagesTab projectId={id} manage={manage} />}
             {tab === 'asesor' && <AdvisorTab projectId={id} />}
           </div>
         </>
