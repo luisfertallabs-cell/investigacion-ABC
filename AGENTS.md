@@ -59,7 +59,7 @@ src/lib/advisor.ts             cliente SSE de la Edge Function asesor
 src/lib/stats.ts               tamaño de muestra (dos proporciones, dos medias, una proporción, casos y controles)
 src/lib/google.ts              Google Drive en el navegador (Identity Services, alcance drive.file): carpeta, documentos, compartir
 src/lib/templates.ts           plantillas de Google Docs prellenadas (protocolo, resumen, artículo, en blanco)
-src/components/ui.tsx          Modal, Toast, Field, Segmented, Deadline, DateBox, Progress, Skeleton, Empty
+src/components/ui.tsx          Modal (en portal sobre body), Toast, Field, Segmented, Deadline, DateBox, Progress, Skeleton, Empty
 src/components/Markdown.tsx    markdown seguro sin HTML para respuestas del asesor
 src/components/GroupsPanel.tsx grupos y sus integrantes (pantalla Equipo)
 src/components/agenda/         CalendarView (mes, capas y eventos de grupo)
@@ -91,7 +91,7 @@ supabase/functions/asesor/     Edge Function del asesor de investigación
    2. Base de datos: captura por folio con formulario generado desde las variables, validación de obligatorios y tipos, búsqueda, avance contra muestra meta y exportación CSV (UTF 8 con BOM, compatible con Excel, SPSS, R).
    3. Variables: catálogo quirúrgico precargado (demografía, cirugía, desenlaces) y variables personalizadas; reordenables.
    4. Equipo y roles: autores ordenados por orden de autoría con su rol (sugerencias en `MEMBER_ROLES`), coautores externos sin cuenta, línea de autores copiable; quien administra invita (por omisión solo residentes de su mismo departamento, es decir su especialidad troncal, `departmentOf`; afines primero), acepta solicitudes y asigna roles.
-   5. Documentos: carpeta del proyecto en Google Drive (crear, compartir con los integrantes o vincular una existente), nuevos documentos de Google Docs desde plantillas prellenadas con autores, diseño, variables y cronograma, y enlaces manuales a cualquier archivo. Sin `VITE_GOOGLE_CLIENT_ID` solo se pueden vincular enlaces.
+   5. Documentos: carpeta del proyecto en Google Drive, nuevos documentos de Google Docs desde plantillas prellenadas con autores, diseño, variables y cronograma, y enlaces a cualquier archivo. Funciona sin configuración: usa la sesión de Google del navegador. Crear carpeta abre Drive y pide pegar el enlace (con botón para copiar los correos del equipo); Nuevo documento copia la plantilla con formato al portapapeles, abre `docs.google.com/document/create` con título y carpeta, y pide pegar el enlace. Si existe `VITE_GOOGLE_CLIENT_ID`, crea y comparte directamente con la API de Drive.
    6. Mensajes: conversación del equipo en tiempo real (Supabase Realtime).
    7. Asesor: discusiones con el asesor que conoce el proyecto (fase, plan, atrasos, variables, equipo); las ven todos los integrantes.
 8. **Nuevo proyecto** (cualquier usuario): título, área, color y demás datos; al crear puede generar un plan de 7 etapas distribuido desde hoy hasta la fecha de envío (si eligió congreso, se toma su fecha límite). Después redirige a Variables.
@@ -183,7 +183,7 @@ Se necesitan dos; el tercero es opcional:
 | --- | --- |
 | `SUPABASE_URL` | Build del frontend (`VITE_SUPABASE_URL`) |
 | `SUPABASE_ANON_KEY` | Build del frontend (`VITE_SUPABASE_ANON_KEY`); es pública por diseño, la protección es RLS |
-| `GOOGLE_CLIENT_ID` | Opcional. Build del frontend (`VITE_GOOGLE_CLIENT_ID`); Client ID de OAuth para Google Drive. Es público por diseño; no existe client secret en este flujo |
+| `GOOGLE_CLIENT_ID` | Opcional, solo para automatizar Drive. Build del frontend (`VITE_GOOGLE_CLIENT_ID`); Client ID de OAuth para Google Drive. Es público por diseño; no existe client secret en este flujo |
 
 Nunca usar la `service_role` key en el frontend.
 
@@ -206,7 +206,7 @@ La función valida la sesión, lee o crea el hilo con el cliente del usuario (RL
 
 ### Google Drive (opcional)
 
-Permite crear la carpeta del proyecto y documentos de Google Docs desde la pestaña Documentos. Sin configurarlo, la pestaña solo guarda enlaces.
+No es necesario: la pestaña Documentos funciona sin esto. Configurarlo solo automatiza la creación y el reparto de permisos (sin copiar y pegar enlaces).
 
 1. En console.cloud.google.com crear un proyecto y habilitar **Google Drive API**.
 2. Pantalla de consentimiento de OAuth: tipo externo (o interno si el hospital usa Google Workspace), alcance `https://www.googleapis.com/auth/drive.file`. Es un alcance no sensible: la app solo ve los archivos que ella misma crea; no requiere verificación de Google.

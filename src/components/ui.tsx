@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import { daysUntil, fmtDate, relative, urgency } from '../lib/format'
@@ -10,7 +11,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
     document.body.style.overflow = 'hidden'
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
   }, [onClose])
-  return (
+  // En el body: así ninguna animación de la página lo deja debajo de la barra móvil.
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
@@ -20,7 +22,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
