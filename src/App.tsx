@@ -16,6 +16,8 @@ import Congresses from './pages/Congresses'
 import Profile from './pages/Profile'
 import Team from './pages/Team'
 import Setup from './pages/Setup'
+import Agenda from './pages/Agenda'
+import Advisor from './pages/Advisor'
 
 export default function App() {
   const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
@@ -48,6 +50,8 @@ export default function App() {
         <Route path="/proyectos/nuevo" element={isCoordinator ? <ProjectEditor /> : <Navigate to="/proyectos" />} />
         <Route path="/proyectos/:id" element={<ProjectDetail />} />
         <Route path="/proyectos/:id/editar" element={isCoordinator ? <ProjectEditor /> : <Navigate to="/proyectos" />} />
+        <Route path="/agenda" element={<Agenda />} />
+        <Route path="/asesor" element={<Advisor />} />
         <Route path="/tareas" element={<Tasks />} />
         <Route path="/congresos" element={<Congresses />} />
         <Route path="/perfil" element={<Profile />} />

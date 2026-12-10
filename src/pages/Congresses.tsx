@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { allCongresses, matchesUser } from '../lib/data'
+import { allCongresses, congressVisible, matchesUser } from '../lib/data'
 import { daysUntil, fmtDate, fmtRange } from '../lib/format'
 import type { Congress } from '../lib/types'
 import { DateBox, Deadline, Empty, Field, Modal, Skeleton, useToast } from '../components/ui'
@@ -15,12 +15,14 @@ const VIEWS: { id: View; label: string }[] = [
 ]
 
 export default function Congresses() {
-  const { profile, isCoordinator, specialties, specialtyName } = useAuth()
+  const { profile, isCoordinator, specialties, specialtyName, refreshProfile } = useAuth()
   const toast = useToast()
   const [items, setItems] = useState<Congress[] | null>(null)
   const [view, setView] = useState<View>('convocatorias')
   const [mine, setMine] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const [editing, setEditing] = useState<Partial<Congress> | null>(null)
+  const [prefs, setPrefs] = useState<number[] | null>(null)
 
   const load = () => allCongresses().then(setItems)
   useEffect(() => { load() }, [])
@@ -29,7 +31,9 @@ export default function Congresses() {
   const forMe = (c: Congress) => matchesUser(c.specialty_id, profile.specialty_id, profile.subspecialty_id, specialties) || !c.specialty_id
   const ends = (c: Congress) => daysUntil(c.end_date ?? c.start_date)
 
+  const followed = profile.congress_subspecialties ?? []
   const list = (items ?? []).filter((c) => {
+    if (!showAll && !congressVisible(c, followed, specialties)) return false
     if (mine && !forMe(c)) return false
     if (view === 'convocatorias') return (daysUntil(c.abstract_deadline) ?? -1) >= 0
     if (view === 'proximos') return (ends(c) ?? 1) >= 0
@@ -60,6 +64,13 @@ export default function Congresses() {
     setEditing(null); load()
   }
 
+  async function savePrefs() {
+    const { error } = await supabase.from('profiles').update({ congress_subspecialties: prefs ?? [] }).eq('id', profile!.id)
+    if (error) return toast(error.message)
+    await refreshProfile()
+    setPrefs(null); toast('Preferencias guardadas')
+  }
+
   const set = (p: Partial<Congress>) => setEditing((e) => ({ ...e, ...p }))
   const roots = specialties.filter((s) => !s.parent_id)
 
@@ -67,8 +78,10 @@ export default function Congresses() {
     <>
       <div className="page-head">
         <h1>Congresos</h1>
-        <div className="row">
+        <div className="row wrap">
           <label className="check small"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Mi área</label>
+          {isCoordinator && <label className="check small"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />Ver todos</label>}
+          <button className="btn ghost sm" onClick={() => setPrefs(followed)}>Subespecialidades{followed.length ? ` (${followed.length})` : ''}</button>
           {isCoordinator && <button className="btn primary" onClick={() => setEditing({ confirmed: true })}><Icon name="plus" />Congreso</button>}
         </div>
       </div>
@@ -78,7 +91,7 @@ export default function Congresses() {
       </div>
 
       {!items ? <Skeleton h={100} n={4} /> : !list.length ? <Empty icon="calendar">Sin congresos en esta vista</Empty> : (
-        <div className="stack stagger" key={view + String(mine)}>
+        <div className="stack stagger" key={view + String(mine) + String(showAll)}>
           {list.map((c) => {
             const callOpen = (daysUntil(c.abstract_deadline) ?? -1) >= 0
             return (
@@ -112,6 +125,35 @@ export default function Congresses() {
             )
           })}
         </div>
+      )}
+
+      <p className="tiny muted" style={{ marginTop: 22 }}>Se muestran congresos de cirugía general y especialidades quirúrgicas. Los de subespecialidad aparecen solo si los activas.</p>
+
+      {prefs && (
+        <Modal title="Congresos de subespecialidad" onClose={() => setPrefs(null)} footer={<>
+          <button className="btn ghost" onClick={() => setPrefs(null)}>Cancelar</button>
+          <button className="btn primary" onClick={savePrefs}>Guardar</button>
+        </>}>
+          <p className="small muted" style={{ marginBottom: 16 }}>Activa las subespecialidades cuyos congresos quieres ver además de los generales.</p>
+          <div className="stack" style={{ gap: 18 }}>
+            {roots.filter((r) => specialties.some((s) => s.parent_id === r.id)).map((r) => (
+              <div key={r.id}>
+                <div className="tiny muted strong" style={{ marginBottom: 8 }}>{r.name}</div>
+                <div className="segmented">
+                  {specialties.filter((s) => s.parent_id === r.id).map((s) => {
+                    const on = prefs.includes(s.id)
+                    const n = (items ?? []).filter((c) => c.specialty_id === s.id && (ends(c) ?? 1) >= 0).length
+                    return (
+                      <button type="button" key={s.id} className={on ? 'on' : ''} aria-pressed={on} onClick={() => setPrefs(on ? prefs.filter((x) => x !== s.id) : [...prefs, s.id])}>
+                        {s.name}{n ? ` (${n})` : ''}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Modal>
       )}
 
       {editing && (

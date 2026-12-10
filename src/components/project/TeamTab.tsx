@@ -1,26 +1,35 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../../lib/auth'
 import { supabase } from '../../lib/supabase'
 import { matchesUser } from '../../lib/data'
 import { useDirectory } from '../../lib/directory'
-import { MEMBER_STATUS } from '../../lib/catalog'
+import { MEMBER_ROLES, MEMBER_STATUS } from '../../lib/catalog'
 import { initials } from '../../lib/format'
-import type { Member, Project } from '../../lib/types'
-import { Empty, Modal, Skeleton, useToast } from '../ui'
+import type { ExternalAuthor, Member, Project } from '../../lib/types'
+import { Empty, Field, Modal, Skeleton, useToast } from '../ui'
 import { Icon } from '../Icon'
+
+interface Author { key: string; name: string; sub: string; role: string | null; order: number | null; member?: Member; external?: ExternalAuthor }
+interface Editing { member?: Member; external?: Partial<ExternalAuthor>; role: string; order: string; full_name: string; affiliation: string }
 
 export default function TeamTab({ project }: { project: Project }) {
   const { isCoordinator, specialties, specialtyName } = useAuth()
   const toast = useToast()
   const people = useDirectory()
   const [members, setMembers] = useState<Member[] | null>(null)
+  const [externals, setExternals] = useState<ExternalAuthor[]>([])
   const [inviting, setInviting] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<Editing | null>(null)
 
   async function load() {
-    const { data } = await supabase.from('project_members').select('*').eq('project_id', project.id).order('created_at')
+    const [{ data }, { data: ext }] = await Promise.all([
+      supabase.from('project_members').select('*').eq('project_id', project.id).order('created_at'),
+      supabase.from('project_external_authors').select('*').eq('project_id', project.id),
+    ])
     setMembers((data as Member[]) ?? [])
+    setExternals((ext as ExternalAuthor[]) ?? [])
   }
   useEffect(() => { load() }, [project.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -45,48 +54,152 @@ export default function TeamTab({ project }: { project: Project }) {
     setInviting(false); setPicked([]); load()
   }
 
+  async function saveAuthor(e: FormEvent) {
+    e.preventDefault()
+    if (!editing) return
+    const role = editing.role.trim() || null
+    const author_order = Number(editing.order) || null
+    let error
+    if (editing.member) {
+      ({ error } = await supabase.from('project_members').update({ role, author_order }).eq('project_id', project.id).eq('user_id', editing.member.user_id))
+    } else {
+      const payload = { project_id: project.id, full_name: editing.full_name.trim(), affiliation: editing.affiliation.trim() || null, role, author_order }
+      ;({ error } = editing.external?.id
+        ? await supabase.from('project_external_authors').update(payload).eq('id', editing.external.id)
+        : await supabase.from('project_external_authors').insert(payload))
+    }
+    if (error) return toast(error.message)
+    setEditing(null); toast('Autoría actualizada'); load()
+  }
+
+  async function removeExternal() {
+    if (!editing?.external?.id || !confirm('¿Quitar coautor?')) return
+    await supabase.from('project_external_authors').delete().eq('id', editing.external.id)
+    setEditing(null); load()
+  }
+
   if (!members) return <Skeleton h={60} n={3} />
 
-  const visible = isCoordinator ? members : members.filter((m) => m.status === 'aceptado')
+  const accepted = members.filter((m) => m.status === 'aceptado')
+  const pending = members.filter((m) => m.status !== 'aceptado')
+  const authors: Author[] = [
+    ...accepted.map((m) => {
+      const p = person(m.user_id)
+      return {
+        key: m.user_id, name: p?.full_name ?? '', role: m.role, order: m.author_order, member: m,
+        sub: [p?.residency_year ? `R${p.residency_year}` : '', specialtyName(p?.subspecialty_id) || specialtyName(p?.specialty_id)].filter(Boolean).join(', '),
+      }
+    }),
+    ...externals.map((x) => ({ key: x.id, name: x.full_name, role: x.role, order: x.author_order, external: x, sub: x.affiliation ?? 'Coautor externo' })),
+  ].sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name))
+  const byline = authors.filter((a) => a.order).map((a) => a.name).join(', ')
+  const unassigned = authors.filter((a) => !a.role).length
+
   const linked = new Set(members.map((m) => m.user_id))
   const candidates = people
     .filter((p) => p.role === 'residente' && !linked.has(p.id) && p.full_name.toLowerCase().includes(query.toLowerCase()))
     .map((p) => ({ ...p, match: matchesUser(project.specialty_id, p.specialty_id, p.subspecialty_id, specialties) }))
     .sort((a, b) => Number(b.match) - Number(a.match) || a.full_name.localeCompare(b.full_name))
+  const order: Member['status'][] = ['solicitado', 'invitado', 'rechazado']
 
-  const order: Member['status'][] = ['solicitado', 'aceptado', 'invitado', 'rechazado']
+  const edit = (a: Author) => isCoordinator && setEditing({
+    member: a.member, external: a.external, role: a.role ?? '', order: a.order ? String(a.order) : '',
+    full_name: a.external?.full_name ?? '', affiliation: a.external?.affiliation ?? '',
+  })
+
+  async function copyByline() {
+    try { await navigator.clipboard.writeText(byline); toast('Autores copiados') } catch { toast(byline) }
+  }
 
   return (
     <>
-      {isCoordinator && (
-        <div className="row" style={{ marginBottom: 18, justifyContent: 'flex-end' }}>
-          <button className="btn primary sm" onClick={() => setInviting(true)}><Icon name="plus" />Invitar</button>
+      <div className="section-head">
+        <h2>Autores y roles</h2>
+        {isCoordinator && (
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn ghost sm" onClick={() => setEditing({ external: {}, role: 'Coautor', order: '', full_name: '', affiliation: '' })}><Icon name="plus" />Coautor externo</button>
+            <button className="btn primary sm" onClick={() => setInviting(true)}><Icon name="plus" />Invitar</button>
+          </div>
+        )}
+      </div>
+
+      {byline && (
+        <div className="note row" style={{ marginBottom: 16 }}>
+          <span style={{ flex: 1 }}><span className="muted">Orden de autoría: </span>{byline}</span>
+          <button className="btn quiet sm" onClick={copyByline}>Copiar</button>
+        </div>
+      )}
+      {isCoordinator && unassigned > 0 && <div className="small" style={{ color: 'var(--soon)', marginBottom: 14 }}>{unassigned === 1 ? '1 integrante sin rol asignado' : `${unassigned} integrantes sin rol asignado`}</div>}
+
+      {authors.length === 0 ? <Empty icon="users">Sin integrantes</Empty> : (
+        <div className="stack stagger">
+          {authors.map((a) => (
+            <div key={a.key} className={`card row wrap author${isCoordinator ? ' editable' : ''}`} style={{ padding: 16 }} onClick={() => edit(a)}>
+              <span className="author-order">{a.order ?? ''}</span>
+              <span className={`avatar${a.external ? ' ext' : ''}`}>{initials(a.name)}</span>
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <div className="strong">{a.name}</div>
+                <div className="small muted">{a.sub}</div>
+              </div>
+              {a.role ? <span className="chip brand">{a.role}</span> : <span className="chip outline">Sin rol</span>}
+              {a.external && <span className="chip outline">Externo</span>}
+              {isCoordinator && a.member && (
+                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); removeMember(a.member!) }} aria-label="Quitar"><Icon name="x" /></button>
+              )}
+            </div>
+          ))}
         </div>
       )}
 
-      {visible.length === 0 ? <Empty icon="users">Sin integrantes</Empty> : (
-        <div className="stack stagger">
-          {[...visible].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status)).map((m) => {
-            const p = person(m.user_id)
-            return (
-              <div key={m.user_id} className="card row wrap" style={{ padding: 16 }}>
-                <span className="avatar">{initials(p?.full_name ?? '')}</span>
-                <div style={{ flex: 1, minWidth: 180 }}>
-                  <div className="strong">{p?.full_name}</div>
-                  <div className="small muted">{[p?.residency_year ? `R${p.residency_year}` : '', specialtyName(p?.subspecialty_id) || specialtyName(p?.specialty_id)].filter(Boolean).join(', ')}</div>
+      {isCoordinator && pending.length > 0 && (
+        <section className="section">
+          <div className="section-head"><h2>Invitaciones y solicitudes</h2></div>
+          <div className="stack stagger">
+            {[...pending].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status)).map((m) => {
+              const p = person(m.user_id)
+              return (
+                <div key={m.user_id} className="card row wrap" style={{ padding: 16 }}>
+                  <span className="avatar">{initials(p?.full_name ?? '')}</span>
+                  <div style={{ flex: 1, minWidth: 180 }}>
+                    <div className="strong">{p?.full_name}</div>
+                    <div className="small muted">{[p?.residency_year ? `R${p.residency_year}` : '', specialtyName(p?.subspecialty_id) || specialtyName(p?.specialty_id)].filter(Boolean).join(', ')}</div>
+                  </div>
+                  <span className={`chip ${m.status === 'solicitado' ? 'brand' : m.status === 'rechazado' ? 'late' : 'soon'}`}>{MEMBER_STATUS[m.status]}</span>
+                  {m.status === 'solicitado' ? <>
+                    <button className="btn ghost sm" onClick={() => setStatus(m, 'rechazado')}>Rechazar</button>
+                    <button className="btn primary sm" onClick={() => setStatus(m, 'aceptado')}>Aceptar</button>
+                  </> : <button className="icon-btn" onClick={() => removeMember(m)} aria-label="Quitar"><Icon name="x" /></button>}
                 </div>
-                {m.status !== 'aceptado' && <span className={`chip ${m.status === 'solicitado' ? 'brand' : m.status === 'rechazado' ? 'late' : 'soon'}`}>{MEMBER_STATUS[m.status]}</span>}
-                {isCoordinator && m.status === 'solicitado' && <>
-                  <button className="btn ghost sm" onClick={() => setStatus(m, 'rechazado')}>Rechazar</button>
-                  <button className="btn primary sm" onClick={() => setStatus(m, 'aceptado')}>Aceptar</button>
-                </>}
-                {isCoordinator && m.status !== 'solicitado' && (
-                  <button className="icon-btn" onClick={() => removeMember(m)} aria-label="Quitar"><Icon name="x" /></button>
-                )}
-              </div>
-            )
-          })}
-        </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      {editing && (
+        <Modal
+          title={editing.member ? person(editing.member.user_id)?.full_name ?? 'Integrante' : editing.external?.id ? 'Editar coautor' : 'Nuevo coautor externo'}
+          onClose={() => setEditing(null)}
+          footer={<>
+            {editing.external?.id && <button className="btn danger" onClick={removeExternal} style={{ marginRight: 'auto' }}>Quitar</button>}
+            <button className="btn ghost" onClick={() => setEditing(null)}>Cancelar</button>
+            <button className="btn primary" form="author-form" disabled={!editing.member && !editing.full_name.trim()}>Guardar</button>
+          </>}
+        >
+          <form id="author-form" onSubmit={saveAuthor} className="form-grid">
+            {!editing.member && <>
+              <Field label="Nombre completo" required full><input className="input" value={editing.full_name} onChange={(e) => setEditing({ ...editing, full_name: e.target.value })} autoFocus placeholder="Dr. Nombre Apellido" /></Field>
+              <Field label="Adscripción" full><input className="input" value={editing.affiliation} onChange={(e) => setEditing({ ...editing, affiliation: e.target.value })} placeholder="Departamento de Cirugía, Centro Médico ABC" /></Field>
+            </>}
+            <Field label="Rol en el proyecto">
+              <input className="input" list="roles" value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value })} autoFocus={!!editing.member} />
+              <datalist id="roles">{MEMBER_ROLES.map((r) => <option key={r} value={r} />)}</datalist>
+            </Field>
+            <Field label="Orden de autoría" hint="1 es primer autor; vacío si no firma">
+              <input className="input" type="number" min={1} max={99} value={editing.order} onChange={(e) => setEditing({ ...editing, order: e.target.value })} />
+            </Field>
+          </form>
+        </Modal>
       )}
 
       {inviting && (

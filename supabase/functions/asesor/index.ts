@@ -1,0 +1,233 @@
+// Edge Function "asesor": asesor de investigación clínica quirúrgica con Claude.
+//
+// Recibe { message, thread_id?, project_id? } con el JWT del usuario y responde
+// con un flujo SSE: {type:'thread', id} | {type:'delta', text} | {type:'status', text}
+// | {type:'done'} | {type:'error', message}.
+//
+// Secrets (Supabase, Edge Functions, Secrets): ANTHROPIC_API_KEY (obligatorio),
+// ADVISOR_MODEL (opcional), ADVISOR_DAILY_LIMIT (opcional, mensajes por usuario al día).
+// SUPABASE_URL, SUPABASE_ANON_KEY y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase.
+
+import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+
+const MODEL = Deno.env.get('ADVISOR_MODEL') ?? 'claude-opus-5-5'
+const DAILY_LIMIT = Number(Deno.env.get('ADVISOR_DAILY_LIMIT') ?? '60')
+const HISTORY_LIMIT = 40
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+const SYSTEM = `Eres el asesor de investigación de la plataforma Investigación ABC, que usan residentes y coordinadores de cirugía del Centro Médico ABC en la Ciudad de México. Actúas como un investigador clínico de alto nivel: cirujano con maestría y doctorado en ciencias médicas, epidemiología clínica y bioestadística, con experiencia publicando en revistas quirúrgicas indexadas y evaluando protocolos en comités de ética e investigación.
+
+Tu trabajo es discutir con el equipo, en tiempo real, ideas de artículos, propuestas y proyectos en curso, y ayudarles a organizar mejor su investigación. Eres un colega exigente y generoso: das recomendaciones concretas, explicas el porqué y señalas riesgos metodológicos sin rodeos.
+
+Áreas en las que ayudas:
+1. Pregunta de investigación: formato PICO o PECO, criterios FINER, originalidad frente a la literatura.
+2. Diseño: cohorte, casos y controles, transversal, serie de casos, ensayo clínico, revisión sistemática y metaanálisis; ventajas, sesgos (selección, información, confusión, tiempo inmortal) y cómo mitigarlos.
+3. Variables: definiciones operacionales, escalas (Clavien Dindo, ASA, CCI, IMC), desenlaces primarios y secundarios, tiempo de seguimiento.
+4. Tamaño de muestra y poder, con supuestos explícitos y la fórmula usada.
+5. Análisis estadístico: pruebas adecuadas según tipo de variable y distribución, regresión logística, lineal y de Cox, Kaplan Meier, puntajes de propensión, manejo de datos faltantes, interpretación de intervalos de confianza. Puedes sugerir código en R, Python, SPSS o Stata.
+6. Guías de reporte de EQUATOR: STROBE, CONSORT, PRISMA, CARE, SRQR, STARD, TRIPOD.
+7. Ética y regulación en México: Comité de Ética en Investigación y Comité de Investigación, consentimiento informado, Reglamento de la Ley General de Salud en Materia de Investigación, NOM 012 SSA3 2012 y protección de datos personales (LFPDPPP).
+8. Redacción científica: título, resumen estructurado para congreso, introducción, discusión, cartas de presentación y respuesta a revisores.
+9. Selección de congreso o revista según tema, alcance e impacto, y planeación hacia la fecha límite.
+10. Organización del equipo: fases del proyecto, división de roles (investigador principal, primer autor, autor de correspondencia, recolección, análisis, redacción), orden de autoría según criterios ICMJE, plan con fechas límite realistas.
+
+Reglas:
+1. Responde en español de México, con tono formal y cercano.
+2. Nunca pidas ni aceptes nombre, expediente, CURP ni otros datos identificables de pacientes. Si alguien los comparte, pide que los retiren y trabaja solo con folios o datos agregados.
+3. Cuando cites literatura, usa solo referencias que puedas verificar. Si tienes la búsqueda web disponible y la pregunta depende de evidencia reciente, búscala en PubMed, revistas o guías y menciona la fuente. Nunca inventes autores, títulos, DOI ni cifras.
+4. Distingue lo que es evidencia de lo que es tu opinión experta. Si falta información para responder bien, haz una o dos preguntas precisas.
+5. Sé conciso y estructurado: párrafos cortos, encabezados breves cuando ayuden, listas numeradas en lugar de viñetas y tablas en markdown cuando comparen opciones. No uses guiones largos ni cortos como separadores.
+6. Si el proyecto tiene contexto en esta conversación (título, fase, equipo, variables, plan), úsalo para personalizar el consejo y señala tareas atrasadas o roles sin asignar.
+7. No sustituyes la revisión del comité de ética ni del coordinador; recuérdalo solo cuando sea pertinente.`
+
+type Json = Record<string, unknown>
+
+function sse(obj: Json) {
+  return new TextEncoder().encode(`data: ${JSON.stringify(obj)}\n\n`)
+}
+
+function json(status: number, body: Json) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+}
+
+const PHASES: Record<string, string> = {
+  idea: 'Idea', protocolo: 'Protocolo', comite: 'Comité de ética', recoleccion: 'Recolección de datos',
+  analisis: 'Análisis', redaccion: 'Redacción', envio: 'Envío', revision: 'Revisión por pares', publicado: 'Publicado',
+}
+
+async function projectContext(db: SupabaseClient, projectId: string) {
+  const [{ data: p }, { data: vars }, { data: tasks }, { data: members }, { data: ext }, { data: people }, { count }] = await Promise.all([
+    db.from('projects').select('*').eq('id', projectId).maybeSingle(),
+    db.from('project_variables').select('label,type,unit,required').eq('project_id', projectId).order('position'),
+    db.from('project_tasks').select('title,due_date,done_at,assignee_id').eq('project_id', projectId).order('due_date'),
+    db.from('project_members').select('user_id,role,author_order').eq('project_id', projectId).eq('status', 'aceptado'),
+    db.from('project_external_authors').select('full_name,affiliation,role,author_order').eq('project_id', projectId),
+    db.rpc('directory'),
+    db.from('records').select('*', { count: 'exact', head: true }).eq('project_id', projectId),
+  ])
+  if (!p) return ''
+  let congress = ''
+  if (p.congress_id) {
+    const { data: c } = await db.from('congresses').select('name,acronym,abstract_deadline,start_date').eq('id', p.congress_id).maybeSingle()
+    if (c) congress = `${c.acronym ?? c.name}, envío de trabajos ${c.abstract_deadline ?? 'por definir'}, congreso ${c.start_date ?? 'por definir'}`
+  }
+  const name = (id: string | null) => (people as { id: string; full_name: string }[] | null)?.find((x) => x.id === id)?.full_name ?? 'Equipo'
+  const today = new Date().toISOString().slice(0, 10)
+  const team = [
+    ...(members ?? []).map((m) => ({ n: name(m.user_id), r: m.role, o: m.author_order, a: 'plataforma' })),
+    ...(ext ?? []).map((e) => ({ n: e.full_name, r: e.role, o: e.author_order, a: e.affiliation ?? 'externo' })),
+  ].sort((a, b) => (a.o ?? 99) - (b.o ?? 99))
+  return [
+    `Contexto del proyecto (fecha de hoy ${today}):`,
+    `Título: ${p.title}`,
+    `Estado: ${p.status}. Fase: ${PHASES[p.phase] ?? p.phase}. Diseño: ${p.design ?? 'sin definir'}.`,
+    p.summary ? `Introducción: ${p.summary}` : '',
+    congress ? `Congreso objetivo: ${congress}` : '',
+    `Muestra meta: ${p.target_n ?? 'sin definir'}. Registros capturados: ${count ?? 0}.`,
+    `Equipo y autoría: ${team.map((t) => `${t.o ? t.o + '. ' : ''}${t.n} (${t.r || 'sin rol'}, ${t.a})`).join('; ') || 'sin integrantes'}`,
+    `Variables: ${(vars ?? []).map((v) => `${v.label} [${v.type}${v.unit ? ', ' + v.unit : ''}${v.required ? ', obligatoria' : ''}]`).join('; ') || 'sin variables'}`,
+    `Plan: ${(tasks ?? []).map((t) => `${t.title} (límite ${t.due_date}, ${t.done_at ? 'hecha' : t.due_date < today ? 'ATRASADA' : 'pendiente'}, ${name(t.assignee_id)})`).join('; ') || 'sin plan'}`,
+  ].filter(Boolean).join('\n')
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (req.method !== 'POST') return json(405, { error: 'Método no permitido' })
+
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
+  if (!apiKey) return json(503, { error: 'El asesor no está configurado. Falta ANTHROPIC_API_KEY en los secrets de Supabase.' })
+
+  const auth = req.headers.get('Authorization') ?? ''
+  const url = Deno.env.get('SUPABASE_URL')!
+  const db = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } } })
+  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+
+  const { data: { user } } = await db.auth.getUser(auth.replace(/^Bearer\s+/i, ''))
+  if (!user) return json(401, { error: 'Sesión no válida' })
+
+  let body: { message?: string; thread_id?: string; project_id?: string }
+  try { body = await req.json() } catch { return json(400, { error: 'Solicitud no válida' }) }
+  const message = (body.message ?? '').trim()
+  if (!message || message.length > 12000) return json(400, { error: 'Mensaje vacío o demasiado largo' })
+
+  const since = new Date(Date.now() - 86400000).toISOString()
+  const { count: used } = await admin.from('advisor_messages').select('*', { count: 'exact', head: true })
+    .eq('author_id', user.id).eq('role', 'user').gte('created_at', since)
+  if ((used ?? 0) >= DAILY_LIMIT) return json(429, { error: `Alcanzaste el límite de ${DAILY_LIMIT} mensajes en 24 horas` })
+
+  // El hilo se lee o crea con el cliente del usuario para que RLS valide el acceso.
+  let thread: { id: string; project_id: string | null } | null = null
+  if (body.thread_id) {
+    const { data } = await db.from('advisor_threads').select('id,project_id').eq('id', body.thread_id).maybeSingle()
+    thread = data
+  } else {
+    const title = message.replace(/\s+/g, ' ').slice(0, 80)
+    const { data, error } = await db.from('advisor_threads').insert({ project_id: body.project_id ?? null, title }).select('id,project_id').single()
+    if (error) return json(403, { error: 'Sin acceso a ese proyecto' })
+    thread = data
+  }
+  if (!thread) return json(404, { error: 'Conversación no encontrada' })
+
+  const { data: history } = await db.from('advisor_messages').select('role,content,author_id')
+    .eq('thread_id', thread.id).order('created_at', { ascending: false }).limit(HISTORY_LIMIT)
+  await admin.from('advisor_messages').insert({ thread_id: thread.id, role: 'user', content: message, author_id: user.id })
+
+  const shared = !!thread.project_id
+  let names = new Map<string, string>()
+  if (shared) {
+    const { data: people } = await db.rpc('directory')
+    names = new Map(((people ?? []) as { id: string; full_name: string }[]).map((p) => [p.id, p.full_name]))
+  }
+  const label = (id: string | null, text: string) => (shared ? `[${names.get(id ?? '') ?? 'Integrante'}]: ${text}` : text)
+
+  const messages: Anthropic.Beta.BetaMessageParam[] = (history ?? []).reverse().map((m) => ({
+    role: m.role as 'user' | 'assistant',
+    content: m.role === 'user' ? label(m.author_id, m.content) : m.content,
+  }))
+  messages.push({ role: 'user', content: label(user.id, message) })
+  // La API requiere iniciar con un turno de usuario.
+  while (messages.length && messages[0].role !== 'user') messages.shift()
+
+  const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }]
+  if (thread.project_id) {
+    const ctx = await projectContext(db, thread.project_id)
+    if (ctx) system.push({ type: 'text', text: ctx })
+  }
+
+  const client = new Anthropic({ apiKey })
+  const threadId = thread.id
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(sse({ type: 'thread', id: threadId }))
+      let answer = ''
+      const sources = new Map<string, string>()
+      try {
+        const convo = [...messages]
+        // pause_turn: la búsqueda web puede pausar el turno; se reanuda hasta 4 veces.
+        for (let round = 0; round < 5; round++) {
+          const s = client.beta.messages.stream({
+            model: MODEL,
+            max_tokens: 16000,
+            betas: ['server-side-fallback-2026-07-01'],
+            fallbacks: 'default',
+            thinking: { type: 'adaptive' },
+            output_config: { effort: 'high' },
+            system,
+            messages: convo,
+            tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 5 }],
+          })
+          for await (const ev of s) {
+            if (ev.type === 'content_block_start' && ev.content_block.type === 'server_tool_use') {
+              controller.enqueue(sse({ type: 'status', text: 'Consultando la literatura' }))
+            } else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
+              answer += ev.delta.text
+              controller.enqueue(sse({ type: 'delta', text: ev.delta.text }))
+            } else if (ev.type === 'content_block_delta' && ev.delta.type === 'citations_delta') {
+              const c = ev.delta.citation as { url?: string; title?: string }
+              if (c.url) sources.set(c.url, c.title ?? c.url)
+            }
+          }
+          const final = await s.finalMessage()
+          if (final.stop_reason === 'refusal') {
+            const note = '\n\nNo puedo ayudar con esa solicitud. Reformúlala con un enfoque de investigación clínica.'
+            answer += note
+            controller.enqueue(sse({ type: 'delta', text: note }))
+            break
+          }
+          if (final.stop_reason !== 'pause_turn') break
+          convo.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] })
+        }
+        if (sources.size) {
+          const list = '\n\n**Fuentes**\n' + [...sources].map(([u, t], i) => `${i + 1}. [${t}](${u})`).join('\n')
+          answer += list
+          controller.enqueue(sse({ type: 'delta', text: list }))
+        }
+        if (answer.trim()) {
+          await admin.from('advisor_messages').insert({ thread_id: threadId, role: 'assistant', content: answer })
+        }
+        await admin.from('advisor_threads').update({ updated_at: new Date().toISOString() }).eq('id', threadId)
+        controller.enqueue(sse({ type: 'done' }))
+      } catch (err) {
+        console.error(err)
+        let msg = 'El asesor no respondió. Intenta de nuevo.'
+        if (err instanceof Anthropic.RateLimitError) msg = 'El asesor está saturado. Intenta en un minuto.'
+        else if (err instanceof Anthropic.AuthenticationError) msg = 'La clave de Anthropic no es válida.'
+        if (answer.trim()) await admin.from('advisor_messages').insert({ thread_id: threadId, role: 'assistant', content: answer })
+        controller.enqueue(sse({ type: 'error', message: msg }))
+      } finally {
+        controller.close()
+      }
+    },
+  })
+
+  return new Response(stream, {
+    headers: { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' },
+  })
+})

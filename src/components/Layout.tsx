@@ -3,12 +3,12 @@ import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Icon } from './Icon'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { initials } from '../lib/format'
+import { initials, isoDate, today } from '../lib/format'
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { profile, isCoordinator, specialtyName } = useAuth()
   const location = useLocation()
-  const [pending, setPending] = useState({ invites: 0, tasks: 0 })
+  const [pending, setPending] = useState({ invites: 0, tasks: 0, agenda: 0 })
 
   useEffect(() => {
     if (!profile) return
@@ -26,7 +26,9 @@ export default function Layout({ children }: { children: ReactNode }) {
           .or(`assignee_id.is.null,assignee_id.eq.${profile.id}`)
         tasks = count ?? 0
       }
-      setPending({ invites: invites ?? 0, tasks })
+      const { count: agenda } = await supabase.from('agenda_items').select('*', { count: 'exact', head: true })
+        .is('done_at', null).lte('due_date', isoDate(today()))
+      setPending({ invites: invites ?? 0, tasks, agenda: agenda ?? 0 })
     })()
   }, [profile, location.pathname])
 
@@ -34,12 +36,14 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const nav = [
     { to: '/', icon: 'home', label: 'Inicio', end: true },
+    { to: '/agenda', icon: 'agenda', label: 'Agenda', count: pending.agenda },
     { to: '/proyectos', icon: 'folder', label: 'Proyectos', count: pending.invites },
+    { to: '/asesor', icon: 'spark', label: 'Asesor' },
     { to: '/tareas', icon: 'tasks', label: 'Tareas', count: pending.tasks },
     { to: '/congresos', icon: 'calendar', label: 'Congresos' },
     ...(isCoordinator ? [{ to: '/equipo', icon: 'users', label: 'Equipo' }] : []),
   ]
-  const mobileNav = [...nav.slice(0, 4), { to: '/perfil', icon: 'user', label: 'Perfil' }]
+  const mobileNav = [nav[0], nav[1], nav[2], nav[3], nav[5]]
 
   return (
     <div className="shell">
@@ -69,7 +73,11 @@ export default function Layout({ children }: { children: ReactNode }) {
       <main className="main">
         <div className="mobile-top">
           <img src="./favicon.png" alt="Centro Médico ABC" />
-          {isCoordinator && <NavLink to="/equipo" className="icon-btn" aria-label="Equipo"><Icon name="users" /></NavLink>}
+          <div className="row" style={{ gap: 2 }}>
+            <NavLink to="/tareas" className="icon-btn" aria-label="Tareas"><Icon name="tasks" /></NavLink>
+            {isCoordinator && <NavLink to="/equipo" className="icon-btn" aria-label="Equipo"><Icon name="users" /></NavLink>}
+            <NavLink to="/perfil" className="mobile-me" aria-label="Perfil"><span className="avatar">{initials(profile?.full_name ?? '')}</span></NavLink>
+          </div>
         </div>
         <div className="page" key={location.pathname}>{children}</div>
       </main>
