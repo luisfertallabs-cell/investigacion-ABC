@@ -23,8 +23,8 @@ Todo usuario nuevo es `residente`. El rol solo lo cambia un coordinador (pantall
 4. Transiciones suaves y relajantes: curva `--ease` (`cubic-bezier(0.22, 0.61, 0.36, 1)`), duraciones de 0.35 a 0.6 s, animación `rise` al cambiar de página, `stagger` en listas. Respetar `prefers-reduced-motion`.
 5. Paleta tomada del logo: azul `#0072CE`, profundo `#0B4F8A`. Tipografías: Libre Caslon Text (títulos `h1`, evoca el logotipo) e Inter (interfaz).
 6. Estados de urgencia por color: vencido (rojo), 7 días o menos (ámbar), resto neutro.
-7. Escritorio con barra lateral; móvil con barra inferior flotante de 5 pestañas (Inicio, Agenda, Proyectos, Asesor, Congresos). Tareas, Equipo y Perfil van en la barra superior móvil.
-8. Nunca pedir ni guardar nombre o expediente del paciente: solo **folio** (LFPDPPP). Aplica también a la agenda (notas de evolución: folio o cama) y al asesor.
+7. Escritorio con barra lateral; móvil con barra inferior flotante de 5 pestañas (Inicio, Agenda, Proyectos, Asesor, Congresos). Pacientes, Tareas, Equipo y Perfil van en la barra superior móvil.
+8. Investigación, agenda y asesor: nunca pedir ni guardar nombre o expediente del paciente, solo **folio** (LFPDPPP). La única excepción es el módulo **Pacientes** (expediente clínico), que sí guarda nombre e ISH porque es documentación asistencial: solo lo ve quien registró al paciente y, si lo comparte, su grupo (coordinación no tiene acceso), y la Edge Function `notas` nunca envía nombre ni ISH al modelo (los sustituye si aparecen en el texto).
 
 ## 3. Stack
 
@@ -55,7 +55,7 @@ src/lib/directory.ts           directorio de personas vía RPC directory() con c
 src/lib/catalog.ts             etiquetas, catálogo de variables quirúrgicas, generador de plan
 src/lib/format.ts              fechas, días restantes, urgencia, slug de variables
 src/lib/types.ts               tipos de las tablas
-src/lib/advisor.ts             cliente SSE de la Edge Function asesor
+src/lib/advisor.ts             cliente SSE de las Edge Functions asesor y notas (streamFunction)
 src/lib/stats.ts               tamaño de muestra (dos proporciones, dos medias, una proporción, casos y controles)
 src/lib/google.ts              Google Drive en el navegador (Identity Services, alcance drive.file): carpeta, documentos, compartir
 src/lib/templates.ts           plantillas de Google Docs prellenadas (protocolo, resumen, artículo, en blanco)
@@ -69,10 +69,11 @@ src/components/TaskItem.tsx    tarea con casilla, fecha, pasos desplegables
 src/components/ProfileSteps.tsx pasos de datos personales y residencia (registro, onboarding, perfil)
 src/components/project/        PlanTab, DataTab, VariablesTab, TeamTab (autores y roles), DocumentsTab, MessagesTab, AdvisorTab
 src/pages/                     Login, Register, Recover, UpdatePassword, Onboarding, Setup,
-                               Dashboard, Agenda, Advisor, Projects, ProjectDetail, ProjectEditor,
+                               Dashboard, Agenda, Patients, PatientDetail, Advisor, Projects, ProjectDetail, ProjectEditor,
                                Tasks, Congresses, Profile, Team
 supabase/migrations/           esquema, RLS y catálogos
 supabase/functions/asesor/     Edge Function del asesor de investigación
+supabase/functions/notas/      Edge Function que redacta notas clínicas con memoria acumulada del paciente
 .github/workflows/             deploy.yml (Pages)
 ```
 
@@ -82,23 +83,28 @@ supabase/functions/asesor/     Edge Function del asesor de investigación
 2. Si un perfil está incompleto se muestra **Onboarding** antes de entrar.
 3. **Inicio**: saludo, tres métricas (tareas pendientes, proyectos, días para el siguiente envío), invitaciones con aceptar o rechazar, próximas 5 tareas y recomendaciones "Para ti" (congresos y proyectos abiertos de su área).
 4. **Agenda**: pestañas Pendientes y Calendario.
-   1. Pendientes personales por categoría (Investigación, Clase, Notas de evolución, Notas del día) con captura rápida para hoy, fecha y hora opcionales, notas y casilla para tacharlos. Agrupados en Vencidos, Hoy, Próximos y Sin fecha; los tachados se ocultan y pueden limpiarse. En Investigación también aparecen las etapas de proyecto asignadas.
+   1. Pendientes personales por categoría (Investigación, Clase, Notas de evolución, Notas del día) con captura rápida para hoy, fecha y hora opcionales, notas y casilla para tacharlos. Al crear uno se puede elegir "Para" un compañero (`teammates()`: quien comparte proyecto aceptado o grupo); le aparece con "De Nombre" en su agenda y calendario, y quien lo asignó lo ve en "Asignados a otros" (puede retirarlo mientras no esté hecho). Agrupados en Vencidos, Hoy, Próximos y Sin fecha; los tachados se ocultan y pueden limpiarse. En Investigación también aparecen las etapas de proyecto asignadas.
    2. Calendario mensual con capas activables: eventos de grupo, pendientes propios, etapas de proyectos y congresos (fechas y cierre de envío). Los integrantes de un grupo publican eventos (clase, sesión, guardia, examen, reunión) en su calendario; solo coordinación publica para todos.
-5. **Asesor**: conversaciones personales con un asesor de investigación (perfil de investigador con maestría y doctorado en ciencias médicas) con streaming y búsqueda de literatura; pestaña Herramientas con calculadoras de tamaño de muestra, guías EQUATOR y recursos.
-6. **Proyectos**: botón Nuevo proyecto para todos; pestañas Mis proyectos, Disponibles (ordenados por afinidad) y Todos (coordinador). Cada tarjeta muestra estado, fase, avance del plan, la siguiente fecha y el color elegido.
-7. **Detalle de proyecto**: introducción, congreso objetivo con fecha de envío, muestra meta y barra de 9 fases (Idea, Protocolo, Comité de ética, Recolección, Análisis, Redacción, Envío, Revisión por pares, Publicado) que quien administra cambia con un clic. Quien no participa ve aceptar o rechazar (invitación), retirar (solicitud) o "Me interesa" (proyecto abierto). Integrantes y quien administra ven pestañas:
-   1. Plan: etapas con título, fecha límite, responsable, color y pasos a seguir (una línea por paso).
+5. **Pacientes** (expediente clínico): lista de hospitalizados y egresados con cama, nombre, ISH y día de estancia; alta de paciente con nombre, ISH, cama, edad, sexo, fecha de ingreso y diagnóstico; se puede compartir con un grupo propio.
+   1. Nueva nota: tipo (Urgencias, Ingreso, Evolución, Operatoria), fecha, texto libre como se dictaría y hasta 6 imágenes (se reducen a 1568 px JPEG en el navegador y no se guardan). La Edge Function `notas` redacta con formato NOM 004, usa todas las notas previas del paciente como memoria acumulada (días de estancia y postoperatorios, antibióticos, tendencias, resumen acumulado de la estancia), arma la nota de ingreso a partir de las de urgencias, nunca inventa datos (pone [pendiente]) y cierra con "Sustento de la conducta" y "Referencias" con enlaces reales de su búsqueda web (guías WSES, SAGES, ERAS, Tokio, etc.).
+   2. Notas en orden cronológico: copiar en texto plano con encabezado de identificación, editar o eliminar las propias.
+   3. Expediente: vista imprimible (o PDF) con todas las notas en orden, nombre e ISH en cada una y quien la elaboró.
+   4. Egreso y reingreso.
+6. **Asesor**: conversaciones personales con un asesor de investigación (perfil de investigador con maestría y doctorado en ciencias médicas) con streaming y búsqueda de literatura; pestaña Herramientas con calculadoras de tamaño de muestra, guías EQUATOR y recursos.
+7. **Proyectos**: botón Nuevo proyecto para todos; pestañas Mis proyectos, Disponibles (ordenados por afinidad) y Todos (coordinador). Cada tarjeta muestra estado, fase, avance del plan, la siguiente fecha y el color elegido.
+8. **Detalle de proyecto**: introducción, congreso objetivo con fecha de envío, muestra meta y barra de 9 fases (Idea, Protocolo, Comité de ética, Recolección, Análisis, Redacción, Envío, Revisión por pares, Publicado) que quien administra cambia con un clic. Quien no participa ve aceptar o rechazar (invitación), retirar (solicitud) o "Me interesa" (proyecto abierto). Integrantes y quien administra ven pestañas:
+   1. Plan: etapas con título, fecha límite, responsable, color y pasos a seguir (una línea por paso). Cualquier integrante crea tareas y las asigna a otro integrante; edita las que creó; quien administra edita todas.
    2. Base de datos: captura por folio con formulario generado desde las variables, validación de obligatorios y tipos, búsqueda, avance contra muestra meta y exportación CSV (UTF 8 con BOM, compatible con Excel, SPSS, R).
    3. Variables: catálogo quirúrgico precargado (demografía, cirugía, desenlaces) y variables personalizadas; reordenables.
    4. Equipo y roles: autores ordenados por orden de autoría con su rol (sugerencias en `MEMBER_ROLES`), coautores externos sin cuenta, línea de autores copiable; quien administra invita (por omisión solo residentes de su mismo departamento, es decir su especialidad troncal, `departmentOf`; afines primero), acepta solicitudes y asigna roles.
    5. Documentos: carpeta del proyecto en Google Drive, nuevos documentos de Google Docs desde plantillas prellenadas con autores, diseño, variables y cronograma, y enlaces a cualquier archivo. Funciona sin configuración: usa la sesión de Google del navegador. Crear carpeta abre Drive y pide pegar el enlace (con botón para copiar los correos del equipo); Nuevo documento copia la plantilla con formato al portapapeles, abre `docs.google.com/document/create` con título y carpeta, y pide pegar el enlace. Si existe `VITE_GOOGLE_CLIENT_ID`, crea y comparte directamente con la API de Drive.
    6. Mensajes: conversación del equipo en tiempo real (Supabase Realtime).
    7. Asesor: discusiones con el asesor que conoce el proyecto (fase, plan, atrasos, variables, equipo); las ven todos los integrantes.
-8. **Nuevo proyecto** (cualquier usuario): título, área, color y demás datos; al crear puede generar un plan de 7 etapas distribuido desde hoy hasta la fecha de envío (si eligió congreso, se toma su fecha límite). Después redirige a Variables.
-9. **Tareas**: agrupadas en Vencidas, Esta semana, Próximas y Completadas; filtro por proyecto; el coordinador alterna Mías o Todas.
-10. **Congresos**: Convocatorias abiertas (por fecha límite), Próximos y Pasados; filtro "Mi área"; etiqueta "Por confirmar" cuando la fuente no es oficial. Por omisión solo se muestran congresos generales y de especialidades troncales (cirugía general, urología, vascular, etc.); los de subespecialidad (colorrectal, bariátrica, mínima invasión, pared abdominal...) aparecen solo si el usuario los activa en "Subespecialidades" (`profiles.congress_subspecialties`, función `congressVisible`). El coordinador puede marcar "Ver todos" para administrarlos.
-11. **Perfil**: editar datos y residencia (afecta recomendaciones), salir.
-12. **Equipo** (coordinador): pestaña Personas (tabla con año, especialidad, género, edad y selector de rol) y pestaña Grupos y calendarios (crear grupos y elegir integrantes).
+9. **Nuevo proyecto** (cualquier usuario): título, área, color y demás datos; al crear puede generar un plan de 7 etapas distribuido desde hoy hasta la fecha de envío (si eligió congreso, se toma su fecha límite). Después redirige a Variables.
+10. **Tareas**: agrupadas en Vencidas, Esta semana, Próximas y Completadas; filtro por proyecto; el coordinador alterna Mías o Todas.
+11. **Congresos**: Convocatorias abiertas (por fecha límite), Próximos y Pasados; filtro "Mi área"; etiqueta "Por confirmar" cuando la fuente no es oficial. Por omisión solo se muestran congresos generales y de especialidades troncales (cirugía general, urología, vascular, etc.); los de subespecialidad (colorrectal, bariátrica, mínima invasión, pared abdominal...) aparecen solo si el usuario los activa en "Subespecialidades" (`profiles.congress_subspecialties`, función `congressVisible`). El coordinador puede marcar "Ver todos" para administrarlos.
+12. **Perfil**: editar datos y residencia (afecta recomendaciones), salir.
+13. **Equipo** (coordinador): pestaña Personas (tabla con año, especialidad, género, edad y selector de rol) y pestaña Grupos y calendarios (crear grupos y elegir integrantes).
 
 ### Lógica de recomendación
 
@@ -113,6 +119,9 @@ Migraciones en `supabase/migrations/` (orden por nombre):
 3. `20261210000001_agenda_grupos_asesor.sql`: agenda, grupos, calendario, fases, roles, coautores externos, mensajes, asesor y preferencias de congresos.
 4. `20261210000002_congresos_2027.sql`: congresos 2027 de cirugía general, urología, vascular y subespecialidades.
 5. `20261211000001_proyectos_propios_colores_documentos.sql`: `can_manage`, proyectos creados por cualquier usuario, colores, carpeta de Drive, `project_documents` y RPC `project_member_emails`.
+6. `20261212000001_expediente_y_pendientes_compartidos.sql`: `patients`, `clinical_notes`, pendientes asignados entre compañeros (`agenda_items.assigned_by`, `shares_team`, `teammates`) y tareas creadas por integrantes (`project_tasks.created_by`).
+
+Las migraciones 5 en adelante se pueden ejecutar más de una vez sin error (`if not exists`, `drop ... if exists`). Mantener esa práctica.
 
 ### Tablas
 
@@ -133,6 +142,8 @@ Migraciones en `supabase/migrations/` (orden por nombre):
 | `project_messages` | Mensajes del equipo por proyecto |
 | `advisor_threads`, `advisor_messages` | Conversaciones con el asesor, personales (`project_id` nulo) o de proyecto |
 | `project_documents` | Documentos del proyecto: título, URL (https), tipo (`carpeta`, `documento`, `hoja`, `presentacion`, `pdf`, `enlace`), id de Google |
+| `patients` | Expediente: titular, grupo con el que se comparte, nombre, ISH, cama, edad, sexo, ingreso, diagnóstico, estado (`activo`, `egresado`), egreso |
+| `clinical_notes` | Notas por paciente: tipo (`urgencias`, `ingreso`, `evolucion`, `operatoria`), fecha, texto dictado, número de imágenes, nota en markdown, autor |
 
 Columnas agregadas: `projects.phase` (enum de 9 fases), `project_members.role` y `author_order`, `profiles.congress_subspecialties`, `projects.color`, `projects.drive_folder_id`, `projects.drive_folder_url`, `project_tasks.color` (hexadecimal `#RRGGBB`; paleta `COLORS` en `catalog.ts`, sin rojo ni ámbar para no confundir con urgencia).
 
@@ -140,7 +151,7 @@ Tipos de variable: `texto`, `numero`, `entero`, `fecha`, `si_no`, `opcion`, `mul
 
 ### Seguridad (RLS activo en todas las tablas)
 
-Funciones `security definer`: `is_coordinator()`, `can_manage(project)` (coordinador o creador), `is_member(project)` (aceptado), `has_any_link(project)`, `is_group_member(group)`, `can_read_thread(thread)`.
+Funciones `security definer`: `is_coordinator()`, `can_manage(project)` (coordinador o creador), `shares_team(user)`, `teammates()`, `can_access_patient(patient)`, `is_member(project)` (aceptado), `has_any_link(project)`, `is_group_member(group)`, `can_read_thread(thread)`.
 
 | Tabla | Lectura | Escritura |
 | --- | --- | --- |
@@ -151,9 +162,9 @@ Funciones `security definer`: `is_coordinator()`, `can_manage(project)` (coordin
 | `projects` | coordinador, creador, proyectos abiertos, o vinculados | cualquier autenticado crea (`created_by` forzado); editar o borrar `can_manage`; solo coordinador reasigna |
 | `project_members` | propio, coordinador o integrantes del proyecto | coordinador libre; `can_manage` invita (solo `invitado`), acepta o rechaza solicitudes, asigna rol y orden, quita; residente solo inserta `solicitado` en proyecto abierto y pasa su invitación a `aceptado` o `rechazado` |
 | `project_variables` | coordinador, vinculados o proyecto abierto | `can_manage` |
-| `project_tasks` | coordinador o integrante | `can_manage` crea, edita (incluido color), borra; integrante solo cambia `done_at` (trigger) |
+| `project_tasks` | coordinador o integrante | `can_manage` o integrante crea (`created_by` forzado); `can_manage` o su creador edita y borra; el resto solo cambia `done_at` (trigger) |
 | `records` | coordinador o integrante | integrante o coordinador; `created_by` forzado a `auth.uid()`; borrar autor o `can_manage` |
-| `agenda_items` | solo el titular (ni coordinación) | solo el titular; `user_id` forzado |
+| `agenda_items` | titular y quien lo asignó (ni coordinación) | titular, o compañero que comparte proyecto o grupo (`assigned_by` forzado); editar solo el titular; borrar titular, o quien asignó si no está hecho |
 | `groups`, `group_members` | coordinador o integrante del grupo | coordinador |
 | `calendar_events` | todos si `group_id` nulo; si no, integrantes del grupo o coordinador | integrante del grupo o coordinador; para todos solo coordinador; editar o borrar autor o coordinador; `created_by` forzado |
 | `project_external_authors` | coordinador o integrante | `can_manage` |
@@ -161,13 +172,15 @@ Funciones `security definer`: `is_coordinator()`, `can_manage(project)` (coordin
 | `advisor_threads` | titular; si es de proyecto, también integrantes y coordinador | titular; crear de proyecto solo con acceso |
 | `advisor_messages` | quien puede leer el hilo (`can_read_thread`) | nadie desde el cliente; solo la Edge Function con service role |
 | `project_documents` | integrante o `can_manage` | integrante o `can_manage` agrega (`created_by` forzado, solo https); editar o borrar autor o `can_manage` |
+| `patients` | titular, o integrantes del grupo con que se compartió; coordinación no | titular crea (forzado) y borra; con acceso actualiza datos; solo el titular cambia el grupo, y solo a uno al que pertenece |
+| `clinical_notes` | con acceso al paciente | con acceso agrega (`created_by` forzado); editar el autor; borrar el autor o el titular del paciente |
 | `project_member_emails(p)` RPC | correos de integrantes aceptados, solo para integrantes o `can_manage` (para compartir la carpeta de Drive) | no aplica |
 
 El trigger `guard_member_update` impide que un integrante cambie su propio `role` o `author_order` y que quien administra acepte una invitación en nombre de otro.
 
 Los triggers permiten todo cuando `auth.uid()` es nulo (SQL Editor o service role), lo que hace posible promover al primer coordinador.
 
-Las políticas se probaron en Postgres 16 con un esquema `auth` simulado: escalamiento de rol, autoaceptación, lectura cruzada de registros y suplantación de autor quedan bloqueados. Las de la migración de diciembre 2026 también: agenda ajena, eventos de grupos ajenos, publicar para todos sin ser coordinador, mensajes y asesor de proyectos ajenos, residente cambiando su rol y mensajes del asesor insertados desde el cliente. Las de proyectos propios (33 casos): creador forzado y agregado como investigador principal, integrante sin permiso de editar proyecto, tareas, color ni equipo, creador sin poder aceptar invitaciones ajenas ni reasignar el proyecto, documentos y correos invisibles para invitados pendientes y ajenos, URL no https rechazada, y coordinador que crea sin volverse autor.
+Las políticas se probaron en Postgres 16 con un esquema `auth` simulado: escalamiento de rol, autoaceptación, lectura cruzada de registros y suplantación de autor quedan bloqueados. Las de la migración de diciembre 2026 también: agenda ajena, eventos de grupos ajenos, publicar para todos sin ser coordinador, mensajes y asesor de proyectos ajenos, residente cambiando su rol y mensajes del asesor insertados desde el cliente. Las de proyectos propios (33 casos): creador forzado y agregado como investigador principal, integrante sin permiso de editar proyecto, tareas, color ni equipo, creador sin poder aceptar invitaciones ajenas ni reasignar el proyecto, documentos y correos invisibles para invitados pendientes y ajenos, URL no https rechazada, y coordinador que crea sin volverse autor. Las del expediente y pendientes compartidos (27 casos): titular y autor forzados, paciente y notas invisibles para otros residentes y para coordinación, compartir solo con grupo propio, integrante del grupo sin poder borrar, descompartir ni editar notas ajenas, pendientes asignados solo a compañeros y sin poder alterar quién los asignó, tareas de integrantes editables solo por su autor o quien administra.
 
 ### Agregar una migración
 
@@ -203,6 +216,12 @@ El asesor necesita desplegar `supabase/functions/asesor` y una clave de Anthropi
 2. Desplegar: `supabase functions deploy asesor --project-ref TU_REF` con la CLI de Supabase, o crear la función `asesor` en el editor de Edge Functions del dashboard y pegar `index.ts`. Dejar activa la verificación de JWT.
 
 La función valida la sesión, lee o crea el hilo con el cliente del usuario (RLS decide el acceso), arma el contexto del proyecto, llama a Claude con pensamiento adaptativo, búsqueda web (`web_search_20260318`, hasta 5 por respuesta), respaldo automático ante rechazos (`fallbacks: "default"`) y caché del prompt de sistema, transmite la respuesta por SSE y guarda los mensajes con service role. Nunca exponer `ANTHROPIC_API_KEY` en el frontend.
+
+### Notas clínicas (Edge Function `notas`)
+
+Usa la misma `ANTHROPIC_API_KEY` del asesor. Opcionales: `NOTES_MODEL` (por omisión `claude-opus-5-5`) y `NOTES_DAILY_LIMIT` (notas por usuario en 24 horas, por omisión 80). Desplegar con `supabase functions deploy notas --project-ref TU_REF` o pegando `index.ts` en una función nueva `notas` del dashboard, con verificación de JWT activa.
+
+Lee el paciente y sus notas con el cliente del usuario (RLS), sustituye nombre e ISH por marcadores, envía al modelo edad, sexo, cama, fechas, diagnóstico, notas previas, texto e imágenes, transmite por SSE y guarda la nota con el cliente del usuario. Las referencias del pie salen solo de citas de la búsqueda web (el modelo tiene prohibido escribir URL). Las imágenes pueden contener datos visibles del paciente: la interfaz pide recortarlos.
 
 ### Google Drive (opcional)
 

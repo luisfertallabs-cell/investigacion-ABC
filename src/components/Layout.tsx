@@ -27,7 +27,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         tasks = count ?? 0
       }
       const { count: agenda } = await supabase.from('agenda_items').select('*', { count: 'exact', head: true })
-        .is('done_at', null).lte('due_date', isoDate(today()))
+        .eq('user_id', profile.id).is('done_at', null).lte('due_date', isoDate(today()))
       setPending({ invites: invites ?? 0, tasks, agenda: agenda ?? 0 })
     })()
   }, [profile, location.pathname])
@@ -37,6 +37,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const nav = [
     { to: '/', icon: 'home', label: 'Inicio', end: true },
     { to: '/agenda', icon: 'agenda', label: 'Agenda', count: pending.agenda },
+    { to: '/pacientes', icon: 'clipboard', label: 'Pacientes' },
     { to: '/proyectos', icon: 'folder', label: 'Proyectos', count: pending.invites },
     { to: '/asesor', icon: 'spark', label: 'Asesor' },
     { to: '/tareas', icon: 'tasks', label: 'Tareas', count: pending.tasks },
@@ -74,6 +75,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="mobile-top">
           <img src="./favicon.png" alt="Centro Médico ABC" />
           <div className="row" style={{ gap: 2 }}>
+            <NavLink to="/pacientes" className="icon-btn" aria-label="Pacientes"><Icon name="clipboard" /></NavLink>
             <NavLink to="/tareas" className="icon-btn" aria-label="Tareas"><Icon name="tasks" /></NavLink>
             {isCoordinator && <NavLink to="/equipo" className="icon-btn" aria-label="Equipo"><Icon name="users" /></NavLink>}
             <NavLink to="/perfil" className="mobile-me" aria-label="Perfil"><span className="avatar">{initials(profile?.full_name ?? '')}</span></NavLink>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabase'
+import { useAuth } from '../../lib/auth'
 import { toggleTask } from '../../lib/data'
 import { useDirectory } from '../../lib/directory'
 import { addDays, isoDate, today } from '../../lib/format'
@@ -10,7 +11,9 @@ import TaskItem from '../TaskItem'
 
 export default function PlanTab({ projectId, manage }: { projectId: string; manage: boolean }) {
   const toast = useToast()
+  const { profile } = useAuth()
   const people = useDirectory()
+  const canEdit = (t: Task) => manage || (!!t.created_by && t.created_by === profile?.id)
   const [tasks, setTasks] = useState<Task[] | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [editing, setEditing] = useState<Partial<Task> | null>(null)
@@ -70,17 +73,15 @@ export default function PlanTab({ projectId, manage }: { projectId: string; mana
           </div>
         )}
         <span className="spacer" />
-        {manage && (
-          <button className="btn ghost sm" onClick={() => setEditing({ due_date: isoDate(addDays(today(), 14)), description: '' })}>
-            <Icon name="plus" />Tarea
-          </button>
-        )}
+        <button className="btn ghost sm" onClick={() => setEditing({ due_date: isoDate(addDays(today(), 14)), description: '' })}>
+          <Icon name="plus" />Tarea
+        </button>
       </div>
 
       {tasks.length === 0 ? <Empty icon="tasks">Sin plan de trabajo</Empty> : (
         <div className="stack stagger">
           {tasks.map((t) => (
-            <TaskItem key={t.id} task={t} assigneeName={name(t.assignee_id) ?? (t.assignee_id ? '' : 'Equipo')} canToggle onToggle={onToggle} onEdit={manage ? (x) => setEditing(x) : undefined} />
+            <TaskItem key={t.id} task={t} assigneeName={name(t.assignee_id) ?? (t.assignee_id ? '' : 'Equipo')} canToggle onToggle={onToggle} onEdit={canEdit(t) ? (x) => setEditing(x) : undefined} />
           ))}
         </div>
       )}

@@ -94,6 +94,7 @@ export interface Task {
   assignee_id: string | null
   position: number
   color: string | null
+  created_by?: string | null
   done_at: string | null
 }
 
@@ -116,6 +117,7 @@ export interface AgendaItem {
   due_date: string | null
   due_time: string | null
   done_at: string | null
+  assigned_by?: string | null
   created_at: string
 }
 
@@ -150,4 +152,34 @@ export interface ProjectDocument {
   google_id: string | null
   created_by: string | null
   created_at: string
+}
+
+export type NoteKind = 'urgencias' | 'ingreso' | 'evolucion' | 'operatoria'
+export interface Patient {
+  id: string
+  user_id: string
+  group_id: string | null
+  full_name: string
+  ish: string | null
+  bed: string | null
+  age: number | null
+  sex: 'F' | 'M' | null
+  admission_date: string | null
+  diagnosis: string
+  status: 'activo' | 'egresado'
+  discharge_date: string | null
+  created_at: string
+  updated_at: string
+}
+export interface ClinicalNote {
+  id: string
+  patient_id: string
+  kind: NoteKind
+  note_date: string
+  input: string
+  images: number
+  content: string
+  created_by: string | null
+  created_at: string
+  updated_at: string
 }
