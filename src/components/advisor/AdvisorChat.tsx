@@ -25,13 +25,14 @@ interface Props {
   threadId: string | null
   projectId?: string | null
   onThread?: (id: string) => void
+  initialDraft?: string
 }
 
-export default function AdvisorChat({ threadId, projectId, onThread }: Props) {
+export default function AdvisorChat({ threadId, projectId, onThread, initialDraft }: Props) {
   const { profile } = useAuth()
   const people = useDirectory()
   const [messages, setMessages] = useState<AdvisorMessage[]>([])
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(initialDraft ?? '')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')

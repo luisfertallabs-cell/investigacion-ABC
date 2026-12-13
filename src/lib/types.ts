@@ -19,6 +19,7 @@ export interface Profile {
   residency_year: number | null
   role: Role
   congress_subspecialties: number[]
+  phone?: string | null
   created_at: string
 }
 
@@ -50,6 +51,12 @@ export interface Project {
   color: string | null
   drive_folder_id: string | null
   drive_folder_url: string | null
+  study_type?: string | null
+  start_date?: string | null
+  target_date?: string | null
+  blocker?: string | null
+  follow_up_weeks?: number | null
+  question?: string | null
   created_by: string | null
   created_at: string
 }
@@ -71,6 +78,7 @@ export interface ExternalAuthor {
   affiliation: string | null
   role: string | null
   author_order: number | null
+  phone?: string | null
 }
 
 export interface Variable {
@@ -95,6 +103,9 @@ export interface Task {
   position: number
   color: string | null
   created_by?: string | null
+  phase?: ProjectPhase | null
+  start_date?: string | null
+  guide?: string
   done_at: string | null
 }
 
@@ -183,3 +194,62 @@ export interface ClinicalNote {
   created_at: string
   updated_at: string
 }
+
+export interface Nudge {
+  id: string
+  project_id: string
+  to_user: string | null
+  to_external: string | null
+  tone: string
+  sent_by: string | null
+  sent_at: string
+}
+
+export type SubmissionStatus = 'Por enviar' | 'Enviado' | 'En revisión editorial' | 'En revisión por pares' | 'Cambios mayores' | 'Cambios menores' | 'Aceptado' | 'Rechazado' | 'Publicado' | 'Presentado'
+export interface Submission {
+  id: string
+  project_id: string
+  kind: 'revista' | 'congreso'
+  venue: string
+  congress_id: string | null
+  status: SubmissionStatus
+  submitted_on: string | null
+  status_date: string | null
+  response_due: string | null
+  external_id: string | null
+  alternatives: string | null
+  format: 'Cartel' | 'Oral' | 'Video' | null
+  event_date: string | null
+  url: string | null
+  notes: string
+  history: { status: string; date: string }[]
+  created_by: string | null
+  created_at: string
+}
+
+export interface IdeaProposal {
+  title?: string
+  question: string
+  design: string
+  study_type: string
+  feasibility: string
+  risks: string[]
+  first_steps: string[]
+  learn: string[]
+  phases?: { name: string; steps: { title: string; days: number; guide: string }[] }[]
+}
+export interface Idea {
+  id: string
+  user_id: string
+  title: string
+  description: string
+  status: 'nueva' | 'evaluando' | 'convertida' | 'descartada'
+  shared: boolean
+  proposal: IdeaProposal | null
+  project_id: string | null
+  created_at: string
+}
+
+export interface CongressPlan { user_id: string; congress_id: string; decision: 'por_decidir' | 'si' | 'no' }
+
+export interface Contact { user_id: string; full_name: string; phone: string | null; residency_year: number | null; role: Role }

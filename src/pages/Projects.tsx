@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import IdeasPanel from '../components/IdeasPanel'
+import { studyType } from '../lib/roadmap'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { matchesUser, myMemberships, tasksFor } from '../lib/data'
@@ -8,11 +10,13 @@ import type { Congress, Member, Project, Task } from '../lib/types'
 import { Deadline, Empty, Progress, Skeleton } from '../components/ui'
 import { Icon } from '../components/Icon'
 
-type Tab = 'mios' | 'disponibles' | 'todos'
+type Tab = 'mios' | 'disponibles' | 'todos' | 'ideas'
 
 export default function Projects() {
   const { profile, isCoordinator, specialties, specialtyName } = useAuth()
-  const [tab, setTab] = useState<Tab>(isCoordinator ? 'todos' : 'mios')
+  const [params, setParams] = useSearchParams()
+  const tab = (params.get('tab') as Tab) || (isCoordinator ? 'todos' : 'mios')
+  const setTab = (t: Tab) => setParams({ tab: t }, { replace: true })
   const [loading, setLoading] = useState(true)
   const [projects, setProjects] = useState<Project[]>([])
   const [members, setMembers] = useState<Member[]>([])
@@ -54,20 +58,24 @@ export default function Projects() {
     ...(isCoordinator ? [{ id: 'todos' as Tab, label: 'Todos' }] : []),
     { id: 'mios', label: isCoordinator ? 'Donde participo' : 'Mis proyectos' },
     { id: 'disponibles', label: 'Disponibles' },
+    { id: 'ideas', label: 'Ideas' },
   ]
 
   return (
     <>
       <div className="page-head">
         <h1>Proyectos</h1>
-        <Link to="/proyectos/nuevo" className="btn primary"><Icon name="plus" />Nuevo proyecto</Link>
+        <div className="row" style={{ gap: 8 }}>
+          {isCoordinator && <button className="btn ghost" onClick={() => exportCsv(projects, tasks, specialtyName)}><Icon name="download" />CSV</button>}
+          <Link to="/proyectos/nuevo" className="btn primary"><Icon name="plus" />Nuevo proyecto</Link>
+        </div>
       </div>
 
       <div className="tabs">
         {tabs.map((t) => <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}</button>)}
       </div>
 
-      {loading ? <Skeleton h={150} n={2} /> : list.length === 0 ? (
+      {tab === 'ideas' ? <div className="page" key="ideas"><IdeasPanel /></div> : loading ? <Skeleton h={150} n={2} /> : list.length === 0 ? (
         <Empty icon="folder">{tab === 'disponibles' ? 'No hay proyectos abiertos' : 'Aún no hay proyectos'}</Empty>
       ) : (
         <div className="grid auto stagger" key={tab}>
@@ -83,12 +91,13 @@ export default function Projects() {
                 <div className="row wrap" style={{ gap: 6 }}>
                   <span className={`chip ${p.status === 'abierto' ? 'ok' : p.status === 'en_curso' ? 'brand' : ''}`}>{PROJECT_STATUS[p.status]}</span>
                   <span className="chip outline">{phaseLabel(p.phase)}</span>
+                  {p.blocker && <span className="chip late">Bloqueado</span>}
                   {st && st !== 'aceptado' && <span className="chip soon">{MEMBER_STATUS[st]}</span>}
                   {tab === 'disponibles' && forMe && <span className="chip brand">Tu área</span>}
                 </div>
                 <div>
                   <h3 className="clamp">{p.title}</h3>
-                  <div className="muted small" style={{ marginTop: 4 }}>{specialtyName(p.specialty_id)}{congress ? `, ${congress.acronym ?? congress.name}` : ''}</div>
+                  <div className="muted small" style={{ marginTop: 4 }}>{[studyType(p.study_type)?.name, specialtyName(p.specialty_id), congress && (congress.acronym ?? congress.name)].filter(Boolean).join(', ')}</div>
                 </div>
                 {ts.length > 0 && (
                   <div style={{ marginTop: 'auto' }}>
@@ -107,4 +116,19 @@ export default function Projects() {
       )}
     </>
   )
+}
+
+function exportCsv(projects: Project[], tasks: Task[], specialtyName: (id: number | null | undefined) => string) {
+  const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const head = ['Título', 'Tipo de estudio', 'Área', 'Estado', 'Fase', 'Inicio', 'Meta', 'Tareas', 'Hechas', 'Vencidas', 'Bloqueo']
+  const today = new Date().toISOString().slice(0, 10)
+  const rows = projects.map((p) => {
+    const ts = tasks.filter((t) => t.project_id === p.id)
+    return [p.title, studyType(p.study_type)?.name, specialtyName(p.specialty_id), PROJECT_STATUS[p.status], phaseLabel(p.phase), p.start_date, p.target_date,
+      ts.length, ts.filter((t) => t.done_at).length, ts.filter((t) => !t.done_at && t.due_date < today).length, p.blocker].map(q).join(',')
+  })
+  const blob = new Blob(['\ufeff' + [head.map(q).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = `proyectos-${today}.csv`; a.click()
+  URL.revokeObjectURL(a.href)
 }

@@ -56,20 +56,26 @@ function json(status: number, body: Json) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 }
 
+const STUDY: Record<string, string> = {
+  'rs-ma': 'Revisión sistemática con metaanálisis', rs: 'Revisión sistemática sin metaanálisis', rc: 'Reporte de caso', sc: 'Serie de casos',
+  cr: 'Cohorte retrospectiva', pp: 'Estudio prospectivo', ta: 'Tesis a artículo', bd: 'Base de datos existente a artículo', otro: 'Otro',
+}
+
 const PHASES: Record<string, string> = {
   idea: 'Idea', protocolo: 'Protocolo', comite: 'Comité de ética', recoleccion: 'Recolección de datos',
   analisis: 'Análisis', redaccion: 'Redacción', envio: 'Envío', revision: 'Revisión por pares', publicado: 'Publicado',
 }
 
 async function projectContext(db: SupabaseClient, projectId: string) {
-  const [{ data: p }, { data: vars }, { data: tasks }, { data: members }, { data: ext }, { data: people }, { count }] = await Promise.all([
+  const [{ data: p }, { data: vars }, { data: tasks }, { data: members }, { data: ext }, { data: people }, { count }, { data: subs }] = await Promise.all([
     db.from('projects').select('*').eq('id', projectId).maybeSingle(),
     db.from('project_variables').select('label,type,unit,required').eq('project_id', projectId).order('position'),
-    db.from('project_tasks').select('title,due_date,done_at,assignee_id').eq('project_id', projectId).order('due_date'),
+    db.from('project_tasks').select('title,due_date,done_at,assignee_id').eq('project_id', projectId).order('due_date').limit(1000),
     db.from('project_members').select('user_id,role,author_order').eq('project_id', projectId).eq('status', 'aceptado'),
     db.from('project_external_authors').select('full_name,affiliation,role,author_order').eq('project_id', projectId),
     db.rpc('directory'),
     db.from('records').select('*', { count: 'exact', head: true }).eq('project_id', projectId),
+    db.from('submissions').select('kind,venue,status,status_date,response_due').eq('project_id', projectId),
   ])
   if (!p) return ''
   let congress = ''
@@ -86,13 +92,38 @@ async function projectContext(db: SupabaseClient, projectId: string) {
   return [
     `Contexto del proyecto (fecha de hoy ${today}):`,
     `Título: ${p.title}`,
-    `Estado: ${p.status}. Fase: ${PHASES[p.phase] ?? p.phase}. Diseño: ${p.design ?? 'sin definir'}.`,
+    `Estado: ${p.status}. Fase: ${PHASES[p.phase] ?? p.phase}. Diseño: ${p.design ?? 'sin definir'}. Ruta: ${STUDY[p.study_type] ?? 'sin ruta guiada'}.`,
+    p.start_date || p.target_date ? `Inicio ${p.start_date ?? 'sin definir'}, meta de envío ${p.target_date ?? 'sin definir'}.` : '',
+    p.question ? `Pregunta de investigación: ${p.question}` : '',
+    p.blocker ? `Bloqueo actual: ${p.blocker}` : '',
     p.summary ? `Introducción: ${p.summary}` : '',
     congress ? `Congreso objetivo: ${congress}` : '',
     `Muestra meta: ${p.target_n ?? 'sin definir'}. Registros capturados: ${count ?? 0}.`,
     `Equipo y autoría: ${team.map((t) => `${t.o ? t.o + '. ' : ''}${t.n} (${t.r || 'sin rol'}, ${t.a})`).join('; ') || 'sin integrantes'}`,
     `Variables: ${(vars ?? []).map((v) => `${v.label} [${v.type}${v.unit ? ', ' + v.unit : ''}${v.required ? ', obligatoria' : ''}]`).join('; ') || 'sin variables'}`,
-    `Plan: ${(tasks ?? []).map((t) => `${t.title} (límite ${t.due_date}, ${t.done_at ? 'hecha' : t.due_date < today ? 'ATRASADA' : 'pendiente'}, ${name(t.assignee_id)})`).join('; ') || 'sin plan'}`,
+    planSummary(tasks ?? [], today, name),
+    (subs ?? []).length ? `Envíos: ${(subs ?? []).map((s) => `${s.kind} ${s.venue}: ${s.status}${s.status_date ? ' desde ' + s.status_date : ''}${s.response_due ? ', responder antes del ' + s.response_due : ''}`).join('; ')}` : '',
+  ].filter(Boolean).join('\n')
+}
+
+// El plan puede tener cientos de pendientes diarios: se resume lo atrasado, lo próximo y el avance por persona.
+function planSummary(tasks: { title: string; due_date: string; done_at: string | null; assignee_id: string | null }[], today: string, name: (id: string | null) => string) {
+  if (!tasks.length) return 'Plan: sin plan'
+  const done = tasks.filter((t) => t.done_at).length
+  const late = tasks.filter((t) => !t.done_at && t.due_date < today)
+  const next = tasks.filter((t) => !t.done_at && t.due_date >= today).slice(0, 12)
+  const people = new Map<string, { d: number; l: number; n: number }>()
+  for (const t of tasks) {
+    const k = name(t.assignee_id)
+    const v = people.get(k) ?? { d: 0, l: 0, n: 0 }
+    v.n++; if (t.done_at) v.d++; else if (t.due_date < today) v.l++
+    people.set(k, v)
+  }
+  return [
+    `Plan: ${done} de ${tasks.length} pendientes hechos.`,
+    `Avance por persona: ${[...people].map(([k, v]) => `${k} ${v.d}/${v.n}${v.l ? `, ${v.l} atrasados` : ''}`).join('; ')}`,
+    late.length ? `ATRASADOS (${late.length}): ${late.slice(0, 15).map((t) => `${t.title} (${t.due_date}, ${name(t.assignee_id)})`).join('; ')}` : 'Sin atrasos.',
+    next.length ? `Próximos: ${next.map((t) => `${t.title} (${t.due_date}, ${name(t.assignee_id)})`).join('; ')}` : '',
   ].filter(Boolean).join('\n')
 }
 

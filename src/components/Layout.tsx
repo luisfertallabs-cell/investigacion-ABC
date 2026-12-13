@@ -39,12 +39,13 @@ export default function Layout({ children }: { children: ReactNode }) {
     { to: '/agenda', icon: 'agenda', label: 'Agenda', count: pending.agenda },
     { to: '/pacientes', icon: 'clipboard', label: 'Pacientes' },
     { to: '/proyectos', icon: 'folder', label: 'Proyectos', count: pending.invites },
+    { to: '/seguimiento', icon: 'pulse', label: 'Seguimiento' },
     { to: '/asesor', icon: 'spark', label: 'Asesor' },
     { to: '/tareas', icon: 'tasks', label: 'Tareas', count: pending.tasks },
     { to: '/congresos', icon: 'calendar', label: 'Congresos' },
     ...(isCoordinator ? [{ to: '/equipo', icon: 'users', label: 'Equipo' }] : []),
   ]
-  const mobileNav = [nav[0], nav[1], nav[2], nav[3], nav[5]]
+  const mobileNav = [nav[0], nav[1], nav[3], nav[4], nav[2]]
 
   return (
     <div className="shell">
@@ -75,7 +76,8 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="mobile-top">
           <img src="./favicon.png" alt="Centro Médico ABC" />
           <div className="row" style={{ gap: 2 }}>
-            <NavLink to="/pacientes" className="icon-btn" aria-label="Pacientes"><Icon name="clipboard" /></NavLink>
+            <NavLink to="/asesor" className="icon-btn" aria-label="Asesor"><Icon name="spark" /></NavLink>
+            <NavLink to="/congresos" className="icon-btn" aria-label="Congresos"><Icon name="calendar" /></NavLink>
             <NavLink to="/tareas" className="icon-btn" aria-label="Tareas"><Icon name="tasks" /></NavLink>
             {isCoordinator && <NavLink to="/equipo" className="icon-btn" aria-label="Equipo"><Icon name="users" /></NavLink>}
             <NavLink to="/perfil" className="mobile-me" aria-label="Perfil"><span className="avatar">{initials(profile?.full_name ?? '')}</span></NavLink>

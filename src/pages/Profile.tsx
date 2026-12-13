@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { PersonalStep, SpecialtyStep, personalValid, specialtyValid, type ProfileDraft } from '../components/ProfileSteps'
-import { useToast } from '../components/ui'
+import { Field, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import { initials } from '../lib/format'
 import { loadDirectory } from '../lib/directory'
@@ -18,13 +18,14 @@ export default function Profile() {
     subspecialty_id: profile?.subspecialty_id ?? null,
     residency_year: profile?.residency_year ?? null,
   })
+  const [phone, setPhone] = useState(profile?.phone ?? '')
   const [busy, setBusy] = useState(false)
   const set = (p: Partial<ProfileDraft>) => setDraft((d) => ({ ...d, ...p }))
 
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
-    const { error } = await supabase.from('profiles').update({ ...draft, full_name: draft.full_name.trim() }).eq('id', profile!.id)
+    const { error } = await supabase.from('profiles').update({ ...draft, full_name: draft.full_name.trim(), phone: phone.trim() || null }).eq('id', profile!.id)
     setBusy(false)
     if (error) return toast(error.message)
     await refreshProfile(); loadDirectory(true)
@@ -53,8 +54,14 @@ export default function Profile() {
           <SpecialtyStep draft={draft} set={set} />
           <p className="tiny muted" style={{ marginTop: 14 }}>Usamos {specialtyName(draft.subspecialty_id) || specialtyName(draft.specialty_id) || 'tu área'} para recomendarte proyectos y congresos.</p>
         </div>
+        <div className="card">
+          <h2 style={{ marginBottom: 18 }}>Contacto</h2>
+          <Field label="Celular" hint="Solo lo ven los integrantes de tus proyectos, para escribirte por WhatsApp desde Seguimiento">
+            <input className="input" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="55 1234 5678" autoComplete="tel" />
+          </Field>
+        </div>
         <div className="row" style={{ gridColumn: '1 / -1', justifyContent: 'flex-end' }}>
-          <button className="btn primary" disabled={busy || !personalValid(draft) || !specialtyValid(draft)}>Guardar cambios</button>
+          <button className="btn primary" disabled={busy || !personalValid(draft) || !specialtyValid(draft) || (!!phone.trim() && !/^[0-9+ ()-]{7,20}$/.test(phone.trim()))}>Guardar cambios</button>
         </div>
       </form>
     </>

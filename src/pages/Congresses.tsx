@@ -3,12 +3,14 @@ import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { allCongresses, congressVisible, matchesUser } from '../lib/data'
 import { daysUntil, fmtDate, fmtRange } from '../lib/format'
-import type { Congress } from '../lib/types'
+import type { Congress, CongressPlan } from '../lib/types'
+import { milestones } from '../lib/roadmap'
 import { DateBox, Deadline, Empty, Field, Modal, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 
-type View = 'convocatorias' | 'proximos' | 'pasados'
+type View = 'plan' | 'convocatorias' | 'proximos' | 'pasados'
 const VIEWS: { id: View; label: string }[] = [
+  { id: 'plan', label: 'Mi plan' },
   { id: 'convocatorias', label: 'Convocatorias abiertas' },
   { id: 'proximos', label: 'Próximos' },
   { id: 'pasados', label: 'Pasados' },
@@ -24,22 +26,27 @@ export default function Congresses() {
   const [editing, setEditing] = useState<Partial<Congress> | null>(null)
   const [prefs, setPrefs] = useState<number[] | null>(null)
 
+  const [plans, setPlans] = useState<CongressPlan[]>([])
   const load = () => allCongresses().then(setItems)
-  useEffect(() => { load() }, [])
+  const loadPlans = () => supabase.from('congress_plans').select('*').then((r) => setPlans((r.data as CongressPlan[]) ?? []))
+  useEffect(() => { load(); loadPlans() }, [])
+  useEffect(() => { if (plans.length && view === 'convocatorias' && !sessionStorage.getItem('cong-view')) setView('plan') }, [plans.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!profile) return null
   const forMe = (c: Congress) => matchesUser(c.specialty_id, profile.specialty_id, profile.subspecialty_id, specialties) || !c.specialty_id
   const ends = (c: Congress) => daysUntil(c.end_date ?? c.start_date)
 
   const followed = profile.congress_subspecialties ?? []
-  const list = (items ?? []).filter((c) => {
+  const planned = (items ?? []).filter((c) => plans.some((p) => p.congress_id === c.id) && (daysUntil(c.abstract_deadline) ?? (ends(c) ?? -1)) >= -1)
+    .sort((a, b) => (a.abstract_deadline ?? a.start_date ?? '9').localeCompare(b.abstract_deadline ?? b.start_date ?? '9'))
+  const list = view === 'plan' ? planned : (items ?? []).filter((c) => {
     if (!showAll && !congressVisible(c, followed, specialties)) return false
     if (mine && !forMe(c)) return false
     if (view === 'convocatorias') return (daysUntil(c.abstract_deadline) ?? -1) >= 0
     if (view === 'proximos') return (ends(c) ?? 1) >= 0
     return (ends(c) ?? 1) < 0
   }).sort((a, b) => {
-    if (view === 'convocatorias') return (a.abstract_deadline ?? '').localeCompare(b.abstract_deadline ?? '')
+    if (view === 'convocatorias') return (a.abstract_deadline ?? '9').localeCompare(b.abstract_deadline ?? '9')
     if (view === 'pasados') return (b.start_date ?? '').localeCompare(a.start_date ?? '')
     return (a.start_date ?? '9').localeCompare(b.start_date ?? '9')
   })
@@ -62,6 +69,21 @@ export default function Congresses() {
     if (!editing?.id || !confirm('¿Eliminar congreso?')) return
     await supabase.from('congresses').delete().eq('id', editing.id)
     setEditing(null); load()
+  }
+
+  const planOf = (id: string) => plans.find((p) => p.congress_id === id)
+  async function toggleStar(c: Congress) {
+    const p = planOf(c.id)
+    const { error } = p
+      ? await supabase.from('congress_plans').delete().eq('user_id', profile!.id).eq('congress_id', c.id)
+      : await supabase.from('congress_plans').insert({ congress_id: c.id })
+    if (error) return toast(error.message)
+    toast(p ? 'Quitado de tu plan' : 'Agregado a tu plan, con hitos internos')
+    loadPlans()
+  }
+  async function decide(c: Congress, decision: CongressPlan['decision']) {
+    await supabase.from('congress_plans').update({ decision }).eq('user_id', profile!.id).eq('congress_id', c.id)
+    loadPlans()
   }
 
   async function savePrefs() {
@@ -87,10 +109,11 @@ export default function Congresses() {
       </div>
 
       <div className="tabs">
-        {VIEWS.map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => setView(v.id)}>{v.label}</button>)}
+        {VIEWS.map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => { sessionStorage.setItem('cong-view', v.id); setView(v.id) }}>{v.label}{v.id === 'plan' && planned.length ? ` (${planned.length})` : ''}</button>)}
       </div>
 
-      {!items ? <Skeleton h={100} n={4} /> : !list.length ? <Empty icon="calendar">Sin congresos en esta vista</Empty> : (
+      {view === 'plan' && <p className="small muted" style={{ marginBottom: 16 }}>Marca con estrella los congresos a los que quieres mandar trabajos. La plataforma calcula hitos internos desde el cierre (planear 90 días antes, borrador 30, revisión 14, envío 3) y te avisa en Seguimiento.</p>}
+      {!items ? <Skeleton h={100} n={4} /> : !list.length ? <Empty icon="calendar">{view === 'plan' ? 'Aún no marcas congresos con estrella' : 'Sin congresos en esta vista'}</Empty> : (
         <div className="stack stagger" key={view + String(mine) + String(showAll)}>
           {list.map((c) => {
             const callOpen = (daysUntil(c.abstract_deadline) ?? -1) >= 0
@@ -116,8 +139,33 @@ export default function Congresses() {
                       {callOpen ? <Deadline date={c.abstract_deadline} /> : <span className="chip">Cerrado</span>}
                     </div>
                   )}
+                  {planOf(c.id) && c.abstract_deadline && callOpen && (() => {
+                    const ms = milestones(c.abstract_deadline)
+                    const next = ms.find((m) => (daysUntil(m.date) ?? -1) >= 0)
+                    return (
+                      <>
+                        <div className="milestones">
+                          {ms.map((m) => {
+                            const past = (daysUntil(m.date) ?? 0) < 0
+                            return (
+                              <div key={m.key} className={`ms${past ? ' past' : ''}${next?.key === m.key ? ' next' : ''}`} title={m.hint}>
+                                <b>{m.label}</b><span>{fmtDate(m.date, { day: 'numeric', month: 'short' })}</span>
+                              </div>
+                            )
+                          })}
+                        </div>
+                        <div className="row wrap small" style={{ gap: 8, marginTop: 10 }}>
+                          <span className="muted">¿Mandamos trabajo?</span>
+                          <select className="select sm" value={planOf(c.id)!.decision} onChange={(e) => decide(c, e.target.value as CongressPlan['decision'])} style={{ width: 'auto' }}>
+                            <option value="por_decidir">Por decidir</option><option value="si">Sí mandamos</option><option value="no">No esta vez</option>
+                          </select>
+                        </div>
+                      </>
+                    )
+                  })()}
                 </div>
                 <div className="row" style={{ gap: 2 }}>
+                  <button className={`icon-btn star${planOf(c.id) ? ' on' : ''}`} onClick={() => toggleStar(c)} aria-label={planOf(c.id) ? 'Quitar de mi plan' : 'Agregar a mi plan'} aria-pressed={!!planOf(c.id)}><Icon name="star" /></button>
                   {c.url && <a className="icon-btn" href={c.url} target="_blank" rel="noreferrer" aria-label="Sitio oficial"><Icon name="link" /></a>}
                   {isCoordinator && <button className="icon-btn" onClick={() => setEditing(c)} aria-label="Editar"><Icon name="edit" /></button>}
                 </div>

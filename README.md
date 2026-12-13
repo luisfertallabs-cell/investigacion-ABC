@@ -1,6 +1,6 @@
 # Investigación ABC
 
-Plataforma de investigación para residentes de cirugía del Centro Médico ABC: bases de datos de pacientes por proyecto, proyectos propios por fases con colores, roles, fechas límite y documentos en Google Drive, agenda personal con pendientes entre compañeros, expediente clínico con notas quirúrgicas acumulativas, calendario compartido por grupo, asesor de investigación con IA y calendario de congresos.
+Plataforma de investigación para residentes de cirugía del Centro Médico ABC: bases de datos de pacientes por proyecto, proyectos propios por fases con colores, roles, fechas límite y documentos en Google Drive, agenda personal con pendientes entre compañeros, expediente clínico con notas quirúrgicas acumulativas, calendario compartido por grupo, asesor de investigación con IA y calendario de congresos. La investigación es guiada: de una idea, la plataforma propone pregunta y diseño, arma una ruta día a día hasta la fecha de envío, muestra quién del equipo va al día y redacta mensajes de seguimiento listos para WhatsApp.
 
 Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 
@@ -13,7 +13,7 @@ Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 5. En GitHub, Settings, Pages, Source: **GitHub Actions**.
 6. Hacer push a `main`.
 7. Opcional, para el asesor: en Supabase, Edge Functions, Secrets, crear `ANTHROPIC_API_KEY` y desplegar `supabase/functions/asesor` (ver AGENTS.md, sección Asesor).
-   Para las notas clínicas, desplegar también `supabase/functions/notas` (misma clave).
+   Para las notas clínicas, desplegar también `supabase/functions/notas` (misma clave), y para la propuesta de ideas `supabase/functions/guia` (misma clave).
 8. Opcional: las carpetas y documentos de Google funcionan sin configurar nada. Solo si se quiere automatizar Drive, crear un Client ID de OAuth y guardarlo como secret `GOOGLE_CLIENT_ID` (ver AGENTS.md, sección Google Drive).
 9. Registrarse en el sitio y promover al primer coordinador en el SQL Editor:
 

@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { nCaseControl, nProportion, nTwoMeans, nTwoProportions, withLosses } from '../../lib/stats'
 import { Field, Segmented } from '../ui'
 import { Icon } from '../Icon'
+import { Link } from 'react-router-dom'
+import { STUDY_TYPES, guideFor, typicalWeeks, type StudyKey } from '../../lib/roadmap'
+import { Linkify } from '../TaskItem'
 
 type Calc = 'proporciones' | 'medias' | 'prevalencia' | 'casos'
 const CALCS: { value: Calc; label: string }[] = [
@@ -34,6 +37,40 @@ const LINKS = [
 ]
 
 const num = (v: string) => Number(v.replace(',', '.'))
+
+function Routes() {
+  const [open, setOpen] = useState<StudyKey | null>(null)
+  return (
+    <section>
+      <div className="section-head"><h2>Rutas de aprendizaje</h2><Link to="/proyectos/nuevo" className="small">Crear proyecto con ruta</Link></div>
+      <p className="small muted" style={{ marginBottom: 14 }}>Qué hacer, en qué orden y cómo, para cada tipo de estudio. Son las mismas rutas que la plataforma reparte día a día en tus proyectos.</p>
+      <div className="stack" style={{ gap: 8 }}>
+        {STUDY_TYPES.map((s) => (
+          <div key={s.key} className="card flat">
+            <button className="group-head" style={{ marginBottom: 0 }} onClick={() => setOpen(open === s.key ? null : s.key)} aria-expanded={open === s.key}>
+              <Icon name={open === s.key ? 'down' : 'chevron'} size={14} />
+              <span className="strong">{s.name}</span>
+              <span className="tiny muted">{typicalWeeks(s)} semanas típicas</span>
+            </button>
+            {open === s.key && (
+              <div className="stack" style={{ gap: 12, marginTop: 10 }}>
+                <p className="small muted">{s.when}{s.guideline ? <> Guía de reporte: <a href={s.guideline.url} target="_blank" rel="noreferrer">{s.guideline.name}</a>.</> : null}</p>
+                {s.phases.map((p, i) => (
+                  <div key={p.n}>
+                    <div className="strong small">{i + 1}. {p.n} <span className="tiny muted">({p.s} {p.s === 1 ? 'semana' : 'semanas'})</span></div>
+                    <ol className="steps">
+                      {p.t.map((t) => <li key={t.t}><span className="strong">{t.t}.</span> <span className="muted"><Linkify text={guideFor(t.t)} /></span></li>)}
+                    </ol>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
 
 export default function ResearchTools() {
   const [calc, setCalc] = useState<Calc>('proporciones')
@@ -108,6 +145,8 @@ export default function ResearchTools() {
         </div>
         <p className="tiny muted" style={{ marginTop: 10 }}>{formula}</p>
       </section>
+
+      <Routes />
 
       <section>
         <div className="section-head"><h2>Guías de reporte</h2><span className="small muted">EQUATOR Network</span></div>

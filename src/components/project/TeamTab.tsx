@@ -10,7 +10,7 @@ import { Empty, Field, Modal, Skeleton, useToast } from '../ui'
 import { Icon } from '../Icon'
 
 interface Author { key: string; name: string; sub: string; role: string | null; order: number | null; member?: Member; external?: ExternalAuthor }
-interface Editing { member?: Member; external?: Partial<ExternalAuthor>; role: string; order: string; full_name: string; affiliation: string }
+interface Editing { member?: Member; external?: Partial<ExternalAuthor>; role: string; order: string; full_name: string; affiliation: string; phone: string }
 
 export default function TeamTab({ project, manage }: { project: Project; manage: boolean }) {
   const { profile, specialties, specialtyName } = useAuth()
@@ -64,7 +64,7 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
     if (editing.member) {
       ({ error } = await supabase.from('project_members').update({ role, author_order }).eq('project_id', project.id).eq('user_id', editing.member.user_id))
     } else {
-      const payload = { project_id: project.id, full_name: editing.full_name.trim(), affiliation: editing.affiliation.trim() || null, role, author_order }
+      const payload = { project_id: project.id, full_name: editing.full_name.trim(), affiliation: editing.affiliation.trim() || null, phone: editing.phone.trim() || null, role, author_order }
       ;({ error } = editing.external?.id
         ? await supabase.from('project_external_authors').update(payload).eq('id', editing.external.id)
         : await supabase.from('project_external_authors').insert(payload))
@@ -111,7 +111,7 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
 
   const edit = (a: Author) => manage && setEditing({
     member: a.member, external: a.external, role: a.role ?? '', order: a.order ? String(a.order) : '',
-    full_name: a.external?.full_name ?? '', affiliation: a.external?.affiliation ?? '',
+    full_name: a.external?.full_name ?? '', affiliation: a.external?.affiliation ?? '', phone: a.external?.phone ?? '',
   })
 
   async function copyByline() {
@@ -124,7 +124,7 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
         <h2>Autores y roles</h2>
         {manage && (
           <div className="row" style={{ gap: 8 }}>
-            <button className="btn ghost sm" onClick={() => setEditing({ external: {}, role: 'Coautor', order: '', full_name: '', affiliation: '' })}><Icon name="plus" />Coautor externo</button>
+            <button className="btn ghost sm" onClick={() => setEditing({ external: {}, role: 'Coautor', order: '', full_name: '', affiliation: '', phone: '' })}><Icon name="plus" />Coautor externo</button>
             <button className="btn primary sm" onClick={() => setInviting(true)}><Icon name="plus" />Invitar</button>
           </div>
         )}
@@ -197,6 +197,7 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
             {!editing.member && <>
               <Field label="Nombre completo" required full><input className="input" value={editing.full_name} onChange={(e) => setEditing({ ...editing, full_name: e.target.value })} autoFocus placeholder="Dr. Nombre Apellido" /></Field>
               <Field label="Adscripción" full><input className="input" value={editing.affiliation} onChange={(e) => setEditing({ ...editing, affiliation: e.target.value })} placeholder="Departamento de Cirugía, Centro Médico ABC" /></Field>
+              <Field label="Celular" hint="Para escribirle por WhatsApp desde Seguimiento" full><input className="input" type="tel" value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></Field>
             </>}
             <Field label="Rol en el proyecto">
               <input className="input" list="roles" value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value })} autoFocus={!!editing.member} />

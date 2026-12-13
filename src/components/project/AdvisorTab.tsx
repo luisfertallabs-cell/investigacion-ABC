@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useDirectory } from '../../lib/directory'
 import { fmtShort } from '../../lib/format'
@@ -8,6 +9,7 @@ import { Icon } from '../Icon'
 
 export default function AdvisorTab({ projectId }: { projectId: string }) {
   const people = useDirectory()
+  const [params] = useSearchParams()
   const [threads, setThreads] = useState<AdvisorThread[]>([])
   const [active, setActive] = useState<string | null>(null)
 
@@ -32,7 +34,7 @@ export default function AdvisorTab({ projectId }: { projectId: string }) {
           </div>
         ))}
       </aside>
-      <AdvisorChat threadId={active} projectId={projectId} onThread={(id) => { setActive(id); load() }} />
+      <AdvisorChat threadId={active} projectId={projectId} onThread={(id) => { setActive(id); load() }} initialDraft={params.get('q') ?? undefined} />
     </div>
   )
 }

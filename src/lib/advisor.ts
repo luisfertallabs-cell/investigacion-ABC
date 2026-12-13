@@ -1,4 +1,6 @@
 import { supabase } from './supabase'
+import { STUDY_TYPES } from './roadmap'
+import type { IdeaProposal } from './types'
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -65,5 +67,23 @@ export async function streamFunction(
         try { onEvent(JSON.parse(line.slice(6)) as AdvisorEvent) } catch { /* fragmento inválido */ }
       }
     }
+  }
+}
+
+/** Pide a la Edge Function "guia" una propuesta guiada para una idea. */
+export async function proposeIdea(body: { title: string; description: string; area?: string }) {
+  const catalog = STUDY_TYPES.map((s) => ({ key: s.key, name: s.name, when: s.when, phases: s.phases.map((p) => p.n) }))
+  const { data } = await supabase.auth.getSession()
+  try {
+    const res = await fetch(`${url}/functions/v1/guia`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token}`, apikey: key ?? '' },
+      body: JSON.stringify({ ...body, catalog }),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) return { error: (j as { error?: string }).error ?? (res.status === 404 ? 'La función guia aún no está desplegada en Supabase.' : 'El asesor no está disponible.') }
+    return { proposal: (j as { proposal: IdeaProposal }).proposal }
+  } catch {
+    return { error: 'No se pudo conectar. Verifica que la función guia esté desplegada.' }
   }
 }

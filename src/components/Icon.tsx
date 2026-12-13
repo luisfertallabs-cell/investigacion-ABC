@@ -31,6 +31,8 @@ const paths: Record<string, string> = {
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.5a1.5 1.5 0 1 0 0-.01',
   print: 'M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z',
   copy: 'M9 9h10v11H9zM5 15V5a1 1 0 0 1 1-1h9',
+  pulse: 'M3 12h4l2.5-6 5 12 2.5-6h4',
+  star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z',
 }
 
 export function Icon({ name, size }: { name: keyof typeof paths | string; size?: number }) {
