@@ -63,7 +63,7 @@ export default function CalendarView() {
   async function loadRange() {
     const [{ data: ev }, { data: ag }] = await Promise.all([
       supabase.from('calendar_events').select('*').gte('event_date', from).lte('event_date', to).order('start_time', { nullsFirst: true }),
-      supabase.from('agenda_items').select('*').gte('due_date', from).lte('due_date', to),
+      supabase.from('agenda_items').select('*').eq('user_id', profile?.id ?? '').gte('due_date', from).lte('due_date', to),
     ])
     setEvents((ev as CalendarEvent[]) ?? [])
     setAgenda((ag as AgendaItem[]) ?? [])

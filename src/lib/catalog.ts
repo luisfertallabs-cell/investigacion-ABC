@@ -14,6 +14,15 @@ export const PROJECT_STATUS: Record<ProjectStatus, string> = {
   cerrado: 'Cerrado',
 }
 
+// Expediente: tipos de nota en el orden clínico habitual.
+export const NOTE_KINDS: { value: import('./types').NoteKind; label: string; hint: string }[] = [
+  { value: 'urgencias', label: 'Urgencias', hint: 'Signos vitales, padecimiento, exploración, estudios, diagnóstico y plan' },
+  { value: 'ingreso', label: 'Ingreso', hint: 'Se arma con las notas de urgencias; agrega lo nuevo de hoy' },
+  { value: 'evolucion', label: 'Evolución', hint: 'Lo de hoy: subjetivo, signos, drenajes, laboratorios, exploración y plan' },
+  { value: 'operatoria', label: 'Operatoria', hint: 'Cirugía, hallazgos, sangrado, conteo, equipo quirúrgico y plan' },
+]
+export const noteLabel = (k: string) => NOTE_KINDS.find((n) => n.value === k)?.label ?? k
+
 // Paleta para personalizar proyectos y tareas; evita rojo y ámbar (urgencia).
 export const COLORS: { value: string; label: string }[] = [
   { value: '#0072CE', label: 'Azul' },

@@ -8,6 +8,7 @@ import { addDays, daysUntil, fmtDate, isoDate, today } from '../lib/format'
 import type { Congress, Project, ProjectPhase, ProjectStatus } from '../lib/types'
 import { ColorPicker, Field, Segmented, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
+import { STUDY_TYPES } from '../lib/roadmap'
 
 export default function ProjectEditor() {
   const { id } = useParams()
@@ -19,6 +20,7 @@ export default function ProjectEditor() {
     title: '', summary: '', design: '', specialty_id: '' as string, congress_id: '' as string,
     target_n: '' as string, status: 'abierto' as ProjectStatus, phase: 'idea' as ProjectPhase,
     color: null as string | null,
+    study_type: '' as string, start_date: '' as string, target_date: '' as string, question: '', blocker: '', follow_up_weeks: '' as string,
   })
   const [plan, setPlan] = useState(true)
   const [deadline, setDeadline] = useState(isoDate(addDays(today(), 90)))
@@ -35,6 +37,8 @@ export default function ProjectEditor() {
         if (p) set({
           title: p.title, summary: p.summary, design: p.design ?? '', specialty_id: p.specialty_id ? String(p.specialty_id) : '',
           congress_id: p.congress_id ?? '', target_n: p.target_n ? String(p.target_n) : '', status: p.status, phase: p.phase ?? 'idea', color: p.color,
+          study_type: p.study_type ?? '', start_date: p.start_date ?? '', target_date: p.target_date ?? '', question: p.question ?? '',
+          blocker: p.blocker ?? '', follow_up_weeks: p.follow_up_weeks ? String(p.follow_up_weeks) : '',
         })
       })
     }
@@ -59,6 +63,12 @@ export default function ProjectEditor() {
       status: form.status,
       phase: form.phase,
       color: form.color,
+      study_type: form.study_type || null,
+      start_date: form.start_date || null,
+      target_date: form.target_date || null,
+      question: form.question.trim() || null,
+      blocker: form.blocker.trim() || null,
+      follow_up_weeks: form.follow_up_weeks ? Number(form.follow_up_weeks) : null,
     }
     const res = id
       ? await supabase.from('projects').update(payload).eq('id', id).select().single()
@@ -129,6 +139,30 @@ export default function ProjectEditor() {
             <select className="select" value={form.phase} onChange={(e) => set({ phase: e.target.value as ProjectPhase })}>
               {PROJECT_PHASES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
             </select>
+          </Field>
+          <Field label="Pregunta de investigación" full>
+            <textarea className="textarea" value={form.question} onChange={(e) => set({ question: e.target.value })} rows={2} />
+          </Field>
+          <Field label="Tipo de estudio" hint="Define la ruta guiada">
+            <select className="select" value={form.study_type} onChange={(e) => set({ study_type: e.target.value })}>
+              <option value="">Sin definir</option>
+              {STUDY_TYPES.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Inicio">
+            <input className="input" type="date" value={form.start_date} onChange={(e) => set({ start_date: e.target.value })} />
+          </Field>
+          <Field label="Fecha meta de envío">
+            <input className="input" type="date" value={form.target_date} onChange={(e) => set({ target_date: e.target.value })} />
+          </Field>
+          <Field label="Seguimiento" hint="Si lo lleva otra persona: sin plazos, solo preguntar cómo va">
+            <select className="select" value={form.follow_up_weeks} onChange={(e) => set({ follow_up_weeks: e.target.value })}>
+              <option value="">Con cronograma</option>
+              {[1, 2, 3, 4, 6, 8].map((n) => <option key={n} value={n}>Preguntar cada {n} {n === 1 ? 'semana' : 'semanas'}</option>)}
+            </select>
+          </Field>
+          <Field label="Bloqueo" hint="Qué impide avanzar; el seguimiento pedirá destrabarlo" full>
+            <input className="input" value={form.blocker} onChange={(e) => set({ blocker: e.target.value })} maxLength={300} placeholder="Ej. Falta el dictamen del comité" />
           </Field>
           <Field label="Color" full group>
             <ColorPicker value={form.color} onChange={(color) => set({ color })} />

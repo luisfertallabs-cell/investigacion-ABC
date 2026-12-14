@@ -8,6 +8,8 @@ import type { Congress, Member, Project, Task } from '../lib/types'
 import { DateBox, Deadline, Empty, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import TaskItem from '../components/TaskItem'
+import { TONES, computeFollowUp, type FollowItem } from '../lib/followup'
+import { loadFollowData } from '../lib/followupData'
 
 export default function Dashboard() {
   const { profile, isCoordinator, specialties, specialtyName } = useAuth()
@@ -20,6 +22,7 @@ export default function Dashboard() {
   const [openProjects, setOpenProjects] = useState<Project[]>([])
   const [records, setRecords] = useState(0)
   const [requests, setRequests] = useState(0)
+  const [follow, setFollow] = useState<FollowItem[]>([])
 
   async function load() {
     if (!profile) return
@@ -46,6 +49,10 @@ export default function Dashboard() {
       setRequests(count ?? 0)
     }
     setLoading(false)
+    const own = ((await supabase.from('projects').select('*').eq('created_by', profile.id)).data as Project[]) ?? []
+    const active = [...own, ...ps.filter((p) => accepted.includes(p.id) && !own.some((o) => o.id === p.id))].filter((p) => p.status !== 'cerrado')
+    const d = await loadFollowData(active, profile)
+    setFollow(computeFollowUp({ me: profile.id, projects: active, tasks: d.tasks, submissions: d.submissions, people: d.people, nudges: d.nudges }).filter((i) => !i.sent))
   }
 
   useEffect(() => { load() }, [profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,6 +133,22 @@ export default function Dashboard() {
                     <button className="btn primary sm" onClick={() => respond(m, 'aceptado')}>Aceptar</button>
                   </div>
                 ))}
+              </div>
+            </section>
+          )}
+
+          {follow.length > 0 && (
+            <section className="section">
+              <div className="section-head"><h2>Seguimiento de hoy</h2><Link to="/seguimiento">Ver mensajes</Link></div>
+              <div className="card flat follow-mini stagger">
+                {follow.slice(0, 5).map((i) => (
+                  <Link key={i.key} to="/seguimiento" className="row">
+                    <span className={`chip ${TONES[i.tone].chip}`}>{TONES[i.tone].label}</span>
+                    <span className="strong small">{i.person ? i.person.name : 'Tú'}</span>
+                    <span className="small muted clamp" style={{ flex: 1, minWidth: 0 }}>{i.project.title}</span>
+                  </Link>
+                ))}
+                {follow.length > 5 && <Link to="/seguimiento" className="small">{follow.length - 5} más</Link>}
               </div>
             </section>
           )}

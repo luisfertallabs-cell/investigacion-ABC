@@ -18,6 +18,10 @@ import Team from './pages/Team'
 import Setup from './pages/Setup'
 import Agenda from './pages/Agenda'
 import Advisor from './pages/Advisor'
+import Patients from './pages/Patients'
+import PatientDetail from './pages/PatientDetail'
+import ProjectWizard from './pages/ProjectWizard'
+import FollowUp from './pages/FollowUp'
 
 export default function App() {
   const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
@@ -47,10 +51,13 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/proyectos" element={<Projects />} />
-        <Route path="/proyectos/nuevo" element={<ProjectEditor />} />
+        <Route path="/proyectos/nuevo" element={<ProjectWizard />} />
+        <Route path="/seguimiento" element={<FollowUp />} />
         <Route path="/proyectos/:id" element={<ProjectDetail />} />
         <Route path="/proyectos/:id/editar" element={<ProjectEditor />} />
         <Route path="/agenda" element={<Agenda />} />
+        <Route path="/pacientes" element={<Patients />} />
+        <Route path="/pacientes/:id" element={<PatientDetail />} />
         <Route path="/asesor" element={<Advisor />} />
         <Route path="/tareas" element={<Tasks />} />
         <Route path="/congresos" element={<Congresses />} />

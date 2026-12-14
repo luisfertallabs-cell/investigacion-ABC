@@ -15,13 +15,18 @@ import TeamTab from '../components/project/TeamTab'
 import MessagesTab from '../components/project/MessagesTab'
 import AdvisorTab from '../components/project/AdvisorTab'
 import DocumentsTab from '../components/project/DocumentsTab'
+import FollowTab from '../components/project/FollowTab'
+import SubmissionsTab from '../components/project/SubmissionsTab'
+import { studyType } from '../lib/roadmap'
 
-type Tab = 'plan' | 'datos' | 'variables' | 'equipo' | 'documentos' | 'mensajes' | 'asesor'
+type Tab = 'plan' | 'seguimiento' | 'datos' | 'variables' | 'equipo' | 'envios' | 'documentos' | 'mensajes' | 'asesor'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan' },
+  { id: 'seguimiento', label: 'Seguimiento' },
   { id: 'datos', label: 'Base de datos' },
   { id: 'variables', label: 'Variables' },
   { id: 'equipo', label: 'Equipo y roles' },
+  { id: 'envios', label: 'Envíos' },
   { id: 'documentos', label: 'Documentos' },
   { id: 'mensajes', label: 'Mensajes' },
   { id: 'asesor', label: 'Asesor' },
@@ -109,6 +114,8 @@ export default function ProjectDetail() {
             <span className={`chip ${project.status === 'abierto' ? 'ok' : project.status === 'en_curso' ? 'brand' : ''}`}>{PROJECT_STATUS[project.status]}</span>
             {project.design && <span className="chip outline">{project.design}</span>}
             {project.specialty_id && <span className="chip outline">{specialtyName(project.specialty_id)}</span>}
+            {project.study_type && <span className="chip outline">{studyType(project.study_type)?.name}</span>}
+            {project.blocker && <span className="chip late">Bloqueado</span>}
           </div>
           <h1 className="project-title" style={project.color ? { ['--c' as string]: project.color } : undefined}>{project.title}</h1>
         </div>
@@ -116,12 +123,14 @@ export default function ProjectDetail() {
       </div>
 
       <div className={full ? 'grid two detail-top' : 'stack'} style={{ marginBottom: 28 }}>
-        {project.summary && (
-          <div className="card flat">
-            <p style={{ whiteSpace: 'pre-line', color: 'var(--ink-2)' }}>{project.summary}</p>
+        {(project.summary || project.question) && (
+          <div className="card flat stack" style={{ gap: 12 }}>
+            {project.summary && <p style={{ whiteSpace: 'pre-line', color: 'var(--ink-2)' }}>{project.summary}</p>}
+            {project.question && <div><div className="tiny muted">Pregunta de investigación</div><p className="small">{project.question}</p></div>}
+            {project.blocker && <div><div className="tiny muted">Bloqueo</div><p className="small" style={{ color: 'var(--late)' }}>{project.blocker}</p></div>}
           </div>
         )}
-        {(congress || project.target_n) && (
+        {(congress || project.target_n || project.target_date) && (
           <div className="card flat stack" style={{ gap: 14 }}>
             {congress && (
               <div>
@@ -131,6 +140,12 @@ export default function ProjectDetail() {
                 {congress.abstract_deadline && (
                   <div className="row small" style={{ marginTop: 6 }}>Envío {fmtDate(congress.abstract_deadline)} <Deadline date={congress.abstract_deadline} /></div>
                 )}
+              </div>
+            )}
+            {project.target_date && (
+              <div>
+                <div className="tiny muted">Meta de envío</div>
+                <div className="row small strong">{fmtDate(project.target_date)} <Deadline date={project.target_date} /></div>
               </div>
             )}
             {project.target_n && (
@@ -193,7 +208,9 @@ export default function ProjectDetail() {
             ))}
           </div>
           <div className="page" key={tab}>
-            {tab === 'plan' && <PlanTab projectId={id} manage={manage} />}
+            {tab === 'plan' && <PlanTab project={project} manage={manage} onProject={setProject} />}
+            {tab === 'seguimiento' && <FollowTab project={project} manage={manage} onProject={setProject} />}
+            {tab === 'envios' && <SubmissionsTab projectId={id} manage={manage} />}
             {tab === 'datos' && <DataTab project={project} variables={variables} manage={manage} />}
             {tab === 'variables' && <VariablesTab projectId={id} variables={variables} onChange={loadVariables} manage={manage} />}
             {tab === 'equipo' && <TeamTab project={project} manage={manage} />}
