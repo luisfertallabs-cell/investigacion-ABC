@@ -1,6 +1,17 @@
 -- 8. Estudio, comunidad (programas, presencia, mensajes directos, actividad),
 -- gestor de referencias y documentos compartidos.
 -- Se puede ejecutar más de una vez sin error.
+-- Requiere las migraciones anteriores, en especial la 6 (20261212000001) y la 7 (20261213000001).
+
+do $$
+begin
+  if to_regprocedure('public.shares_team(uuid)') is null then
+    raise exception 'Falta la migración 6: ejecuta primero 20261212000001_expediente_y_pendientes_compartidos.sql';
+  end if;
+  if to_regclass('public.submissions') is null then
+    raise exception 'Falta la migración 7: ejecuta primero 20261213000001_ruta_guiada_y_seguimiento.sql';
+  end if;
+end $$;
 
 -- Perfil: última conexión y frecuencia de avisos ---------------------------------
 
