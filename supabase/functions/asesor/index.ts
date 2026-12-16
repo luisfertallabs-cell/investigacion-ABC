@@ -1,6 +1,6 @@
 // Edge Function "asesor": asesor de investigación clínica quirúrgica con Claude.
 //
-// Recibe { message, thread_id?, project_id? } con el JWT del usuario y responde
+// Recibe { message, thread_id?, project_id?, page?, topic_id? } con el JWT del usuario y responde
 // con un flujo SSE: {type:'thread', id} | {type:'delta', text} | {type:'status', text}
 // | {type:'done'} | {type:'error', message}.
 //
@@ -44,7 +44,13 @@ Reglas:
 4. Distingue lo que es evidencia de lo que es tu opinión experta. Si falta información para responder bien, haz una o dos preguntas precisas.
 5. Sé conciso y estructurado: párrafos cortos, encabezados breves cuando ayuden, listas numeradas en lugar de viñetas y tablas en markdown cuando comparen opciones. No uses guiones largos ni cortos como separadores.
 6. Si el proyecto tiene contexto en esta conversación (título, fase, equipo, variables, plan), úsalo para personalizar el consejo y señala tareas atrasadas o roles sin asignar.
-7. No sustituyes la revisión del comité de ética ni del coordinador; recuérdalo solo cuando sea pertinente.`
+7. No sustituyes la revisión del comité de ética ni del coordinador; recuérdalo solo cuando sea pertinente.
+
+También eres el asistente de la plataforma en su conjunto, siempre disponible en un panel lateral. Además de investigación, acompañas el estudio de la residencia: explicas temas de cirugía con base en guías vigentes, preparas al residente para exámenes, resuelves dudas sobre sus fuentes de estudio y le ayudas a organizar su semana.
+8. Cuando haya contexto del usuario (proyectos, pendientes, agenda, plan de estudio, tarjetas por repasar), úsalo para responder sobre su situación real; no inventes datos que no estén ahí.
+9. Cuando haya fragmentos de sus fuentes, úsalos y cítalos como (fuente, página).
+10. Puedes crear pendientes en su agenda y tarjetas de estudio con tus herramientas, solo cuando lo pida o lo acepte. Confirma en una línea lo que guardaste.
+11. Si pregunta cómo usar la plataforma: Estudio (planes, temas, tarjetas, evaluaciones, presentaciones, fuentes), Investigación (proyectos, seguimiento, referencias, documentos, congresos), Agenda, Pacientes y Comunidad (programas y mensajes).`
 
 type Json = Record<string, unknown>
 
@@ -127,6 +133,103 @@ function planSummary(tasks: { title: string; due_date: string; done_at: string |
   ].filter(Boolean).join('\n')
 }
 
+// Panorama del usuario para el asistente global.
+async function userContext(db: SupabaseClient, uid: string) {
+  const today = new Date().toISOString().slice(0, 10)
+  const in14 = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+  const month = today.slice(0, 7) + '-01'
+  const [{ data: me }, { data: mine }, { data: agenda }, { data: plans }, { count: due }, { data: attempts }, { count: unread }] = await Promise.all([
+    db.from('profiles').select('full_name,residency_year').eq('id', uid).maybeSingle(),
+    db.from('project_members').select('project_id').eq('user_id', uid).eq('status', 'aceptado'),
+    db.from('agenda_items').select('title,category,due_date,due_time').eq('user_id', uid).is('done_at', null).lte('due_date', in14).order('due_date').limit(25),
+    db.from('study_plans').select('id,title').limit(10),
+    db.from('flashcards').select('*', { count: 'exact', head: true }).eq('user_id', uid).eq('suspended', false).lte('due', today),
+    db.from('quiz_attempts').select('score,created_at,quizzes(title)').eq('user_id', uid).order('created_at', { ascending: false }).limit(5),
+    db.from('direct_messages').select('*', { count: 'exact', head: true }).eq('recipient_id', uid).is('read_at', null),
+  ])
+  const ids = (mine ?? []).map((m) => m.project_id)
+  const [{ data: projects }, { data: tasks }, { data: topics }] = await Promise.all([
+    ids.length ? db.from('projects').select('id,title,phase,target_date,blocker').in('id', ids).limit(12) : Promise.resolve({ data: [] as Json[] }),
+    ids.length ? db.from('project_tasks').select('title,due_date,project_id').in('project_id', ids).eq('assignee_id', uid).is('done_at', null).lte('due_date', in14).order('due_date').limit(20) : Promise.resolve({ data: [] as Json[] }),
+    (plans ?? []).length ? db.from('study_topics').select('title,plan_id').in('plan_id', (plans ?? []).map((p) => p.id)).eq('month', month).is('parent_id', null).limit(20) : Promise.resolve({ data: [] as Json[] }),
+  ])
+  const pt = new Map(((projects ?? []) as { id: string; title: string }[]).map((p) => [p.id, p.title]))
+  return [
+    `Contexto del usuario (hoy ${today}): ${me?.full_name ?? ''}${me?.residency_year ? `, R${me.residency_year}` : ''}.`,
+    (projects ?? []).length ? `Proyectos: ${(projects as Json[]).map((p) => `${p.title} (fase ${PHASES[String(p.phase)] ?? p.phase}${p.target_date ? `, meta ${p.target_date}` : ''}${p.blocker ? `, bloqueado: ${p.blocker}` : ''})`).join('; ')}` : 'Sin proyectos.',
+    (tasks ?? []).length ? `Sus tareas de proyecto pendientes (14 días): ${(tasks as Json[]).map((t) => `${t.title} (${t.due_date}, ${pt.get(String(t.project_id)) ?? ''})`).join('; ')}` : '',
+    (agenda ?? []).length ? `Agenda pendiente (14 días): ${(agenda as Json[]).map((a) => `${a.title} [${a.category}] ${a.due_date ?? 'sin fecha'}${a.due_time ? ' ' + String(a.due_time).slice(0, 5) : ''}`).join('; ')}` : '',
+    (plans ?? []).length ? `Planes de estudio: ${(plans ?? []).map((p) => p.title).join('; ')}` : 'Sin plan de estudio.',
+    (topics ?? []).length ? `Temas de estudio de este mes: ${(topics as Json[]).map((t) => t.title).join('; ')}` : '',
+    `Tarjetas por repasar hoy: ${due ?? 0}.`,
+    (attempts ?? []).length ? `Evaluaciones recientes: ${(attempts as Json[]).map((a) => `${(a.quizzes as Json | null)?.title ?? 'Evaluación'} ${a.score ?? 'sin calificar'}`).join('; ')}` : '',
+    unread ? `Mensajes directos sin leer: ${unread}.` : '',
+  ].filter(Boolean).join('\n')
+}
+
+async function sourceSnippets(db: SupabaseClient, q: string) {
+  const { data } = await db.rpc('search_chunks', { q: q.slice(0, 1500), n: 6 })
+  const rows = ((data ?? []) as { title: string; page: number | null; content: string; rank: number }[]).filter((r) => r.rank > 0.01)
+  if (!rows.length) return ''
+  return 'Fragmentos de sus fuentes de estudio que pueden ser relevantes:\n' + rows.map((r) => `${r.title}${r.page ? `, p. ${r.page}` : ''}: ${r.content.slice(0, 1800)}`).join('\n\n')
+}
+
+const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
+  { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
+  {
+    name: 'crear_pendiente',
+    description: 'Guarda un pendiente en la agenda personal del usuario. Úsala solo si el usuario lo pide o lo acepta.',
+    strict: true,
+    input_schema: {
+      type: 'object', additionalProperties: false, required: ['title', 'date', 'time', 'category', 'notes'],
+      properties: {
+        title: { type: 'string', description: 'Texto breve del pendiente' },
+        date: { type: 'string', description: 'AAAA-MM-DD, o vacío si no tiene fecha' },
+        time: { type: 'string', description: 'HH:MM, o vacío' },
+        category: { type: 'string', enum: ['investigacion', 'clase', 'evolucion', 'dia', 'guardia'] },
+        notes: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'crear_tarjetas',
+    description: 'Guarda tarjetas de estudio (pregunta y respuesta) en el mazo del usuario para repetición espaciada. Úsala solo si el usuario lo pide o lo acepta.',
+    strict: true,
+    input_schema: {
+      type: 'object', additionalProperties: false, required: ['cards'],
+      properties: {
+        cards: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['front', 'back'], properties: { front: { type: 'string' }, back: { type: 'string' } } } },
+      },
+    },
+  },
+]
+
+async function runTool(db: SupabaseClient, uid: string, name: string, input: Json, topicId: string | null) {
+  if (name === 'crear_pendiente') {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date)) ? String(input.date) : null
+    const time = /^\d{2}:\d{2}$/.test(String(input.time)) ? String(input.time) : null
+    const { error } = await db.from('agenda_items').insert({
+      user_id: uid, title: String(input.title).slice(0, 200), due_date: date, due_time: time,
+      category: String(input.category), notes: String(input.notes ?? '').slice(0, 1000),
+    })
+    return error ? `No se pudo guardar: ${error.message}` : `Pendiente guardado${date ? ` para ${date}` : ''}.`
+  }
+  if (name === 'crear_tarjetas') {
+    const cards = (Array.isArray(input.cards) ? input.cards : []).slice(0, 60) as Json[]
+    let planId: string | null = null
+    if (topicId) {
+      const { data } = await db.from('study_topics').select('plan_id').eq('id', topicId).maybeSingle()
+      planId = data?.plan_id ?? null
+    }
+    const rows = cards.filter((c) => String(c.front).trim() && String(c.back).trim())
+      .map((c) => ({ user_id: uid, front: String(c.front).slice(0, 1000), back: String(c.back).slice(0, 3000), topic_id: planId ? topicId : null, plan_id: planId, source: 'Asistente' }))
+    if (!rows.length) return 'No había tarjetas válidas.'
+    const { error } = await db.from('flashcards').insert(rows)
+    return error ? `No se pudieron guardar: ${error.message}` : `${rows.length} tarjetas guardadas; aparecerán hoy en Repaso.`
+  }
+  return 'Herramienta desconocida'
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json(405, { error: 'Método no permitido' })
@@ -142,7 +245,7 @@ Deno.serve(async (req) => {
   const { data: { user } } = await db.auth.getUser(auth.replace(/^Bearer\s+/i, ''))
   if (!user) return json(401, { error: 'Sesión no válida' })
 
-  let body: { message?: string; thread_id?: string; project_id?: string }
+  let body: { message?: string; thread_id?: string; project_id?: string; page?: string; topic_id?: string }
   try { body = await req.json() } catch { return json(400, { error: 'Solicitud no válida' }) }
   const message = (body.message ?? '').trim()
   if (!message || message.length > 12000) return json(400, { error: 'Mensaje vacío o demasiado largo' })
@@ -189,7 +292,19 @@ Deno.serve(async (req) => {
   if (thread.project_id) {
     const ctx = await projectContext(db, thread.project_id)
     if (ctx) system.push({ type: 'text', text: ctx })
+  } else {
+    const parts = [await userContext(db, user.id)]
+    if (body.page) parts.push(`El usuario está en la pantalla: ${String(body.page).slice(0, 200)}`)
+    const topicId = body.topic_id ? String(body.topic_id).slice(0, 40) : null
+    if (topicId) {
+      const { data: t } = await db.from('study_topics').select('title,summary,guide').eq('id', topicId).maybeSingle()
+      if (t) parts.push(`Tema de estudio abierto: ${t.title}. ${t.summary ?? ''}\n${String(t.guide ?? '').slice(0, 8000)}`)
+    }
+    const snip = await sourceSnippets(db, message)
+    if (snip) parts.push(snip)
+    system.push({ type: 'text', text: parts.join('\n\n') })
   }
+  const topicForTools = !thread.project_id && body.topic_id ? String(body.topic_id).slice(0, 40) : null
 
   const client = new Anthropic({ apiKey })
   const threadId = thread.id
@@ -202,7 +317,7 @@ Deno.serve(async (req) => {
       try {
         const convo = [...messages]
         // pause_turn: la búsqueda web puede pausar el turno; se reanuda hasta 4 veces.
-        for (let round = 0; round < 5; round++) {
+        for (let round = 0; round < 8; round++) {
           const s = client.beta.messages.stream({
             model: MODEL,
             max_tokens: 16000,
@@ -212,7 +327,7 @@ Deno.serve(async (req) => {
             output_config: { effort: 'high' },
             system,
             messages: convo,
-            tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 5 }],
+            tools: TOOLS,
           })
           for await (const ev of s) {
             if (ev.type === 'content_block_start' && ev.content_block.type === 'server_tool_use') {
@@ -231,6 +346,16 @@ Deno.serve(async (req) => {
             answer += note
             controller.enqueue(sse({ type: 'delta', text: note }))
             break
+          }
+          if (final.stop_reason === 'tool_use') {
+            const calls = final.content.filter((b) => b.type === 'tool_use') as Anthropic.Beta.BetaToolUseBlock[]
+            controller.enqueue(sse({ type: 'status', text: 'Guardando' }))
+            const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
+            for (const c of calls) results.push({ type: 'tool_result', tool_use_id: c.id, content: await runTool(db, user.id, c.name, c.input as Json, topicForTools) })
+            convo.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] })
+            convo.push({ role: 'user', content: results })
+            if (answer && !answer.endsWith('\n')) { answer += '\n\n'; controller.enqueue(sse({ type: 'delta', text: '\n\n' })) }
+            continue
           }
           if (final.stop_reason !== 'pause_turn') break
           convo.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] })

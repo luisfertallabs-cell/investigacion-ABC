@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './lib/auth'
 import { isConfigured } from './lib/supabase'
@@ -8,20 +9,33 @@ import Recover from './pages/Recover'
 import UpdatePassword from './pages/UpdatePassword'
 import Onboarding from './pages/Onboarding'
 import Dashboard from './pages/Dashboard'
-import Projects from './pages/Projects'
-import ProjectDetail from './pages/ProjectDetail'
-import ProjectEditor from './pages/ProjectEditor'
-import Tasks from './pages/Tasks'
-import Congresses from './pages/Congresses'
-import Profile from './pages/Profile'
-import Team from './pages/Team'
+const Projects = lazy(() => import('./pages/Projects'))
+const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
+const ProjectEditor = lazy(() => import('./pages/ProjectEditor'))
+const Tasks = lazy(() => import('./pages/Tasks'))
+const Congresses = lazy(() => import('./pages/Congresses'))
+const Profile = lazy(() => import('./pages/Profile'))
+const Team = lazy(() => import('./pages/Team'))
 import Setup from './pages/Setup'
-import Agenda from './pages/Agenda'
-import Advisor from './pages/Advisor'
-import Patients from './pages/Patients'
-import PatientDetail from './pages/PatientDetail'
-import ProjectWizard from './pages/ProjectWizard'
-import FollowUp from './pages/FollowUp'
+const Agenda = lazy(() => import('./pages/Agenda'))
+const Advisor = lazy(() => import('./pages/Advisor'))
+const Patients = lazy(() => import('./pages/Patients'))
+const PatientDetail = lazy(() => import('./pages/PatientDetail'))
+const ProjectWizard = lazy(() => import('./pages/ProjectWizard'))
+const FollowUp = lazy(() => import('./pages/FollowUp'))
+const StudyHome = lazy(() => import('./pages/study/StudyHome'))
+const PlanView = lazy(() => import('./pages/study/PlanView'))
+const TopicView = lazy(() => import('./pages/study/TopicView'))
+const Review = lazy(() => import('./pages/study/Review'))
+const QuizView = lazy(() => import('./pages/study/QuizView'))
+const Sources = lazy(() => import('./pages/study/Sources'))
+const References = lazy(() => import('./pages/References'))
+const Documents = lazy(() => import('./pages/Documents'))
+const Community = lazy(() => import('./pages/Community'))
+const ProgramDetail = lazy(() => import('./pages/ProgramDetail'))
+const Messages = lazy(() => import('./pages/Messages'))
+import { PresenceProvider } from './lib/presence'
+import { AssistantProvider } from './lib/assistant'
 
 export default function App() {
   const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
@@ -47,7 +61,10 @@ export default function App() {
   if (!profile.full_name || !profile.specialty_id || !profile.birth_date || !profile.gender) return <Onboarding />
 
   return (
+    <PresenceProvider uid={profile.id}>
+    <AssistantProvider>
     <Layout>
+      <Suspense fallback={<div className="skeleton" style={{ height: 120 }} />}>
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/proyectos" element={<Projects />} />
@@ -63,8 +80,22 @@ export default function App() {
         <Route path="/congresos" element={<Congresses />} />
         <Route path="/perfil" element={<Profile />} />
         <Route path="/equipo" element={isCoordinator ? <Team /> : <Navigate to="/" />} />
+        <Route path="/estudio" element={<StudyHome />} />
+        <Route path="/estudio/plan/:id" element={<PlanView />} />
+        <Route path="/estudio/tema/:id" element={<TopicView />} />
+        <Route path="/estudio/repaso" element={<Review />} />
+        <Route path="/estudio/evaluacion/:id" element={<QuizView />} />
+        <Route path="/estudio/fuentes" element={<Sources />} />
+        <Route path="/referencias" element={<References />} />
+        <Route path="/documentos" element={<Documents />} />
+        <Route path="/comunidad" element={<Community />} />
+        <Route path="/comunidad/:id" element={<ProgramDetail />} />
+        <Route path="/mensajes" element={<Messages />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </Layout>
+    </AssistantProvider>
+    </PresenceProvider>
   )
 }

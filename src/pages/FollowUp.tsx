@@ -16,7 +16,8 @@ type View = 'hoy' | 'semana' | 'cronograma'
 
 export default function FollowUp() {
   const { profile, isCoordinator } = useAuth()
-  const [view, setView] = useState<View>('hoy')
+  const daily = profile?.follow_frequency === 'diario'
+  const [view, setView] = useState<View>(daily ? 'hoy' : 'semana')
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [data, setData] = useState<FollowData | null>(null)
   const [congresses, setCongresses] = useState<Congress[]>([])
@@ -89,7 +90,9 @@ export default function FollowUp() {
       </div>
 
       <div className="tabs">
-        {([['hoy', `Hoy${pendingTeam ? ` (${pendingTeam})` : ''}`], ['semana', 'Semana'], ['cronograma', 'Cronograma']] as [View, string][]).map(([v, l]) => (
+        {((daily
+          ? [['hoy', `Hoy${pendingTeam ? ` (${pendingTeam})` : ''}`], ['semana', 'Semana'], ['cronograma', 'Cronograma']]
+          : [['semana', 'Semana'], ['hoy', 'Avisos'], ['cronograma', 'Cronograma']]) as [View, string][]).map(([v, l]) => (
           <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{l}</button>
         ))}
       </div>

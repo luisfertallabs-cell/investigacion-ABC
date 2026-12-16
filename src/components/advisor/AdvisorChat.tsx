@@ -9,10 +9,16 @@ import { Markdown } from '../Markdown'
 import { Icon } from '../Icon'
 
 const PERSONAL = [
+  '¿Qué tengo esta semana y qué debo priorizar?',
+  'Agrega a mi agenda la clase de hernia inguinal el jueves a las 7:00.',
   'Tengo una idea para un estudio sobre complicaciones en colecistectomía laparoscópica. Ayúdame a plantear la pregunta PICO.',
-  '¿Qué diseño me conviene para comparar abordaje robótico contra laparoscópico con datos retrospectivos?',
   'Calcula el tamaño de muestra para detectar una reducción de fuga anastomótica de 12% a 5%.',
-  'Revisa este resumen para congreso y dime qué le falta.',
+]
+const TOPIC = [
+  'Explícame este tema como para una sesión de 10 minutos.',
+  'Hazme 10 tarjetas con lo más preguntado de este tema.',
+  '¿Qué cambió en las guías más recientes de este tema?',
+  'Pregúntame un caso clínico y corrígeme.',
 ]
 const PROJECT = [
   'Revisa nuestro proyecto y dime los principales riesgos metodológicos.',
@@ -26,9 +32,11 @@ interface Props {
   projectId?: string | null
   onThread?: (id: string) => void
   initialDraft?: string
+  page?: string
+  topicId?: string | null
 }
 
-export default function AdvisorChat({ threadId, projectId, onThread, initialDraft }: Props) {
+export default function AdvisorChat({ threadId, projectId, onThread, initialDraft, page, topicId }: Props) {
   const { profile } = useAuth()
   const people = useDirectory()
   const [messages, setMessages] = useState<AdvisorMessage[]>([])
@@ -67,7 +75,7 @@ export default function AdvisorChat({ threadId, projectId, onThread, initialDraf
     ])
     const ctrl = new AbortController()
     abort.current = ctrl
-    await askAdvisor({ message, thread_id: current.current, project_id: projectId ?? null }, (e) => {
+    await askAdvisor({ message, thread_id: current.current, project_id: projectId ?? null, page, topic_id: topicId ?? null }, (e) => {
       if (e.type === 'thread' && e.id !== current.current) { current.current = e.id; onThread?.(e.id) }
       else if (e.type === 'status') setStatus(e.text)
       else if (e.type === 'delta') {
@@ -85,7 +93,7 @@ export default function AdvisorChat({ threadId, projectId, onThread, initialDraf
   }
 
   const name = (id: string | null) => people.find((p) => p.id === id)?.full_name ?? ''
-  const suggestions = projectId ? PROJECT : PERSONAL
+  const suggestions = projectId ? PROJECT : topicId ? TOPIC : PERSONAL
 
   return (
     <div className="chat">
@@ -93,8 +101,8 @@ export default function AdvisorChat({ threadId, projectId, onThread, initialDraf
         {messages.length === 0 ? (
           <div className="chat-empty">
             <span className="chat-mark"><Icon name="spark" /></span>
-            <h2>{projectId ? 'Discute este proyecto con el asesor' : '¿En qué investigación trabajamos hoy?'}</h2>
-            <p className="muted small">Metodología, estadística, redacción, ética y organización del equipo.{projectId ? ' El asesor conoce el plan, las variables y el equipo de este proyecto; los integrantes ven esta conversación.' : ''}</p>
+            <h2>{projectId ? 'Discute este proyecto con el asesor' : topicId ? 'Estudiemos este tema' : '¿En qué te ayudo?'}</h2>
+            <p className="muted small">{projectId ? 'Metodología, estadística, redacción, ética y organización del equipo.' : 'Investigación, estudio, tu agenda y tus pendientes. Puede anotar en tu agenda y crear tarjetas de repaso.'}{projectId ? ' El asesor conoce el plan, las variables y el equipo de este proyecto; los integrantes ven esta conversación.' : ''}</p>
             <div className="suggestions stagger">
               {suggestions.map((s) => <button key={s} type="button" onClick={() => send(s)}>{s}</button>)}
             </div>

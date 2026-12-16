@@ -15,7 +15,7 @@ export type AdvisorEvent =
 
 /** Envía un mensaje a la Edge Function "asesor" y entrega los eventos SSE conforme llegan. */
 export function askAdvisor(
-  body: { message: string; thread_id?: string | null; project_id?: string | null },
+  body: { message: string; thread_id?: string | null; project_id?: string | null; page?: string; topic_id?: string | null },
   onEvent: (e: AdvisorEvent) => void,
   signal?: AbortSignal,
 ) {

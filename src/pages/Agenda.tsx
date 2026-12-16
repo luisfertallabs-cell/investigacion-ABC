@@ -10,6 +10,7 @@ import { Deadline, Empty, Field, Modal, Skeleton, useToast } from '../components
 import { Icon } from '../components/Icon'
 import { useDirectory } from '../lib/directory'
 import CalendarView from '../components/agenda/CalendarView'
+import ScheduleImport, { type SchedulePerson } from '../components/ScheduleImport'
 
 type View = 'pendientes' | 'calendario'
 type Filter = AgendaCategory | 'todas'
@@ -17,16 +18,29 @@ type Filter = AgendaCategory | 'todas'
 export default function Agenda() {
   const [params, setParams] = useSearchParams()
   const view = (params.get('v') as View) || 'pendientes'
+  const { profile } = useAuth()
+  const people = useDirectory()
+  const [importing, setImporting] = useState<SchedulePerson[] | null>(null)
+  const [reload, setReload] = useState(0)
+
+  const openImport = async () => {
+    const { data } = await supabase.rpc('teammates')
+    const ids = new Set([profile!.id, ...((data as { id: string }[]) ?? []).map((x) => x.id)])
+    setImporting(people.filter((p) => ids.has(p.id)).map((p) => ({ id: p.id, full_name: p.full_name })))
+  }
+
   return (
     <>
       <div className="page-head">
         <h1>Agenda</h1>
+        <button className="btn ghost" onClick={openImport}><Icon name="upload" />Importar guardias o clases</button>
       </div>
+      {importing && <ScheduleImport people={importing} onClose={() => setImporting(null)} onDone={() => setReload((r) => r + 1)} />}
       <div className="tabs">
         <button className={view === 'pendientes' ? 'on' : ''} onClick={() => setParams({}, { replace: true })}>Pendientes</button>
         <button className={view === 'calendario' ? 'on' : ''} onClick={() => setParams({ v: 'calendario' }, { replace: true })}>Calendario</button>
       </div>
-      <div className="page" key={view}>{view === 'pendientes' ? <Pendientes /> : <CalendarView />}</div>
+      <div className="page" key={view + reload}>{view === 'pendientes' ? <Pendientes /> : <CalendarView />}</div>
     </>
   )
 }
