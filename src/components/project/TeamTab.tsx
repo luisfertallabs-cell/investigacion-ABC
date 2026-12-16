@@ -12,7 +12,7 @@ import { Icon } from '../Icon'
 interface Author { key: string; name: string; sub: string; role: string | null; order: number | null; member?: Member; external?: ExternalAuthor }
 interface Editing { member?: Member; external?: Partial<ExternalAuthor>; role: string; order: string; full_name: string; affiliation: string; phone: string }
 
-export default function TeamTab({ project, manage }: { project: Project; manage: boolean }) {
+export default function TeamTab({ project, manage, rev = 0, onChanged }: { project: Project; manage: boolean; rev?: number; onChanged?: () => void }) {
   const { profile, specialties, specialtyName } = useAuth()
   const toast = useToast()
   const people = useDirectory()
@@ -32,7 +32,7 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
     setMembers((data as Member[]) ?? [])
     setExternals((ext as ExternalAuthor[]) ?? [])
   }
-  useEffect(() => { load() }, [project.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load() }, [project.id, rev]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const person = (id: string) => people.find((p) => p.id === id)
 
@@ -73,6 +73,37 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
     setEditing(null); toast('Autoría actualizada'); load()
   }
 
+  /** Primer autor, coautor (siguiente número) o no firma. Solo un primer autor: el anterior pasa a coautor. */
+  async function setAuthorship(a: Author, kind: 'primer' | 'coautor' | 'no') {
+    const all = authorsList()
+    const used = all.filter((x) => x.key !== a.key && x.order).map((x) => x.order as number)
+    const next = Math.max(1, ...used) + 1
+    if (a.member?.user_id === profile?.id && a.order === 1 && kind !== 'primer' && project.created_by !== profile?.id
+        && !confirm('Al dejar de ser primer autor ya no podrás invitar ni administrar el proyecto. ¿Continuar?')) return
+    const order = kind === 'primer' ? 1 : kind === 'no' ? null : (a.order && a.order > 1 ? a.order : next)
+    const role = kind === 'primer' ? 'Primer autor' : kind === 'coautor' ? (a.role && a.role !== 'Primer autor' ? a.role : 'Coautor') : a.role
+    const write = (x: Author, author_order: number | null, r: string | null) => x.member
+      ? supabase.from('project_members').update({ author_order, role: r }).eq('project_id', project.id).eq('user_id', x.member.user_id)
+      : supabase.from('project_external_authors').update({ author_order, role: r }).eq('id', x.external!.id)
+    if (kind === 'primer') {
+      const prev = all.find((x) => x.key !== a.key && x.order === 1)
+      if (prev) {
+        const { error } = await write(prev, next, prev.role === 'Primer autor' ? 'Coautor' : prev.role)
+        if (error) return toast(error.message)
+      }
+    }
+    const { error } = await write(a, order, role)
+    if (error) return toast(error.message)
+    toast(kind === 'primer' ? `${a.name.split(' ')[0]} es primer autor` : kind === 'coautor' ? 'Coautor asignado' : 'Ya no firma el trabajo')
+    load(); onChanged?.()
+  }
+
+  async function quickRemoveExternal(x: ExternalAuthor) {
+    if (!confirm(`¿Quitar a ${x.full_name} como coautor?`)) return
+    await supabase.from('project_external_authors').delete().eq('id', x.id)
+    load()
+  }
+
   async function removeExternal() {
     if (!editing?.external?.id || !confirm('¿Quitar coautor?')) return
     await supabase.from('project_external_authors').delete().eq('id', editing.external.id)
@@ -83,7 +114,8 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
 
   const accepted = members.filter((m) => m.status === 'aceptado')
   const pending = members.filter((m) => m.status !== 'aceptado')
-  const authors: Author[] = [
+  const authors: Author[] = authorsList()
+  function authorsList(): Author[] { return [
     ...accepted.map((m) => {
       const p = person(m.user_id)
       return {
@@ -92,7 +124,7 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
       }
     }),
     ...externals.map((x) => ({ key: x.id, name: x.full_name, role: x.role, order: x.author_order, external: x, sub: x.affiliation ?? 'Coautor externo' })),
-  ].sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name))
+  ].sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name)) }
   const byline = authors.filter((a) => a.order).map((a) => a.name).join(', ')
   const unassigned = authors.filter((a) => !a.role).length
 
@@ -136,6 +168,10 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
           <button className="btn quiet sm" onClick={copyByline}>Copiar</button>
         </div>
       )}
+      <p className="small muted" style={{ marginBottom: 14 }}>
+        {manage ? 'El primer autor y quien creó el proyecto invitan, aceptan solicitudes, asignan autoría y crean pendientes. Elige en cada persona si es primer autor, coautor o no firma.'
+          : 'El primer autor y quien creó el proyecto administran el equipo y los pendientes.'}
+      </p>
       {manage && unassigned > 0 && <div className="small" style={{ color: 'var(--soon)', marginBottom: 14 }}>{unassigned === 1 ? '1 integrante sin rol asignado' : `${unassigned} integrantes sin rol asignado`}</div>}
 
       {authors.length === 0 ? <Empty icon="users">Sin integrantes</Empty> : (
@@ -150,8 +186,21 @@ export default function TeamTab({ project, manage }: { project: Project; manage:
               </div>
               {a.role ? <span className="chip brand">{a.role}</span> : <span className="chip outline">Sin rol</span>}
               {a.external && <span className="chip outline">Externo</span>}
-              {manage && a.member && (
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); removeMember(a.member!) }} aria-label="Quitar"><Icon name="x" /></button>
+              {a.member?.user_id === profile?.id && <span className="chip outline">Tú</span>}
+              {manage && (
+                <select className="select sm authorship" value={a.order === 1 ? 'primer' : a.order ? 'coautor' : 'no'}
+                  onClick={(e) => e.stopPropagation()} onChange={(e) => setAuthorship(a, e.target.value as 'primer' | 'coautor' | 'no')}
+                  aria-label={`Autoría de ${a.name}`}>
+                  <option value="primer">Primer autor</option>
+                  <option value="coautor">Coautor</option>
+                  <option value="no">No firma</option>
+                </select>
+              )}
+              {manage && a.member && a.member.user_id !== profile?.id && (
+                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); removeMember(a.member!) }} aria-label="Quitar del proyecto" title="Quitar del proyecto"><Icon name="x" /></button>
+              )}
+              {manage && a.external && (
+                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); quickRemoveExternal(a.external!) }} aria-label="Quitar coautor" title="Quitar coautor"><Icon name="x" /></button>
               )}
             </div>
           ))}

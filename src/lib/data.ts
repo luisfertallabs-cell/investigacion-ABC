@@ -70,9 +70,14 @@ export function congressVisible(c: Congress, followed: number[] | null | undefin
   return (followed ?? []).includes(c.specialty_id)
 }
 
-/** Coordinación administra todo; quien creó un proyecto administra el suyo. */
-export function canManage(project: { created_by: string | null } | null | undefined, uid: string | undefined, isCoordinator: boolean) {
-  return isCoordinator || (!!project && !!uid && project.created_by === uid)
+/** Coordinación administra todo; quien creó un proyecto y su primer autor (orden 1, aceptado) lo administran. */
+export function canManage(
+  project: { created_by: string | null } | null | undefined, uid: string | undefined, isCoordinator: boolean,
+  membership?: { status: string; author_order: number | null } | null,
+) {
+  if (isCoordinator) return true
+  if (!project || !uid) return false
+  return project.created_by === uid || (membership?.status === 'aceptado' && membership.author_order === 1)
 }
 
 /** Departamento de una persona: la especialidad troncal de su especialidad. */

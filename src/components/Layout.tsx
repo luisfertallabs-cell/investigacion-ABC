@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { initials } from '../lib/format'
 import { usePresence } from '../lib/presence'
+import { useNotifications } from '../lib/notifications'
 import AssistantDrawer from './AssistantDrawer'
 
 type Space = 'estudio' | 'investigacion'
@@ -15,12 +16,13 @@ const STUDY: Item[] = [
   { to: '/estudio/repaso', icon: 'cards', label: 'Repaso' },
   { to: '/estudio/fuentes', icon: 'layers', label: 'Fuentes' },
 ]
-const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos)/
+const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos|avisos)/
 
 /** Estructura: barra lateral oscura con las dos ventanas (Estudio e Investigación) y lo general. */
 export default function Layout({ children }: { children: ReactNode }) {
   const { profile, isCoordinator, specialtyName } = useAuth()
   const { unread } = usePresence()
+  const { unread: notices } = useNotifications()
   const location = useLocation()
   const [invites, setInvites] = useState(0)
   const path = location.pathname
@@ -41,6 +43,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const research: Item[] = [
     { to: '/proyectos', icon: 'folder', label: 'Proyectos', count: invites },
+    { to: '/avisos', icon: 'bell', label: 'Avisos', count: notices },
     { to: '/seguimiento', icon: 'pulse', label: 'Seguimiento' },
     { to: '/tareas', icon: 'tasks', label: 'Tareas' },
     { to: '/referencias', icon: 'quote', label: 'Referencias' },
@@ -96,6 +99,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="mobile-top">
           <img src="./favicon.png" alt="Centro Médico ABC" />
           <div className="row" style={{ gap: 2 }}>
+            <NavLink to="/avisos" className="icon-btn badge-host" aria-label="Avisos"><Icon name="bell" />{!!notices && <span className="count">{notices}</span>}</NavLink>
             <NavLink to="/pacientes" className="icon-btn" aria-label="Pacientes"><Icon name="clipboard" /></NavLink>
             <NavLink to="/asesor" className="icon-btn" aria-label="Conversaciones"><Icon name="ask" /></NavLink>
             {isCoordinator && <NavLink to="/equipo" className="icon-btn" aria-label="Equipo"><Icon name="user" /></NavLink>}

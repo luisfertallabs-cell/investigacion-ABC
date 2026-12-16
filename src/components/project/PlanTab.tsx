@@ -14,7 +14,7 @@ import { RoadmapModal } from './Roadmap'
 
 type Filter = 'pendientes' | 'hoy' | 'semana' | 'todo'
 
-export default function PlanTab({ project, manage, onProject }: { project: Project; manage: boolean; onProject: (p: Project) => void }) {
+export default function PlanTab({ project, manage, onProject, rev = 0 }: { project: Project; manage: boolean; onProject: (p: Project) => void; rev?: number }) {
   const projectId = project.id
   const toast = useToast()
   const { profile } = useAuth()
@@ -36,7 +36,7 @@ export default function PlanTab({ project, manage, onProject }: { project: Proje
     setTasks((t as Task[]) ?? [])
     setMembers((m as Member[]) ?? [])
   }
-  useEffect(() => { load() }, [projectId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load() }, [projectId, rev]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const name = (uid: string | null) => (uid ? people.find((p) => p.id === uid)?.full_name : undefined)
   const team = members.map((m) => ({ id: m.user_id, name: name(m.user_id) ?? '' })).filter((t) => t.name)

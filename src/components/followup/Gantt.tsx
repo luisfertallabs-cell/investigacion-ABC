@@ -3,7 +3,17 @@ import { phaseLabel } from '../../lib/catalog'
 import { daysUntil, fmtDate, isoDate, parseDate, today } from '../../lib/format'
 import type { Project, ProjectPhase, Task } from '../../lib/types'
 
-export interface GanttRow { key: string; label: string; sub?: string; start: string; end: string; done: number; total: number; late: boolean; color?: string | null; href?: string }
+export interface GanttMark { date: string; state: 'hecho' | 'pendiente' | 'vencido'; title: string }
+export interface GanttRow { key: string; label: string; sub?: string; start: string; end: string; done: number; total: number; late: boolean; color?: string | null; href?: string; marks?: GanttMark[] }
+
+/** Cada tarea como marca: hecha en la fecha en que se completó, pendiente o vencida en su fecha límite. */
+function marksOf(ts: Task[]): GanttMark[] {
+  return ts.map((t) => {
+    if (t.done_at) return { date: t.done_at.slice(0, 10), state: 'hecho' as const, title: `${t.title}, hecha el ${fmtDate(t.done_at.slice(0, 10), { day: 'numeric', month: 'short' })}` }
+    const late = (daysUntil(t.due_date) ?? 0) < 0
+    return { date: t.due_date, state: late ? 'vencido' as const : 'pendiente' as const, title: `${t.title}, ${late ? 'venció' : 'vence'} el ${fmtDate(t.due_date, { day: 'numeric', month: 'short' })}` }
+  })
+}
 
 const PHASE_COLORS: Record<ProjectPhase, string> = {
   idea: '#2a78d6', protocolo: '#eb6834', comite: '#c2417a', recoleccion: '#1baf7a', analisis: '#b08a3e',
@@ -23,7 +33,7 @@ export function phaseRows(tasks: Task[]): GanttRow[] {
     const end = ts.reduce((a, t) => (t.due_date > a ? t.due_date : a), '')
     const done = ts.filter((t) => t.done_at).length
     const late = ts.some((t) => !t.done_at && (daysUntil(t.due_date) ?? 0) < 0)
-    return { key: k, label: k === 'sin' ? 'Otras tareas' : phaseLabel(k as ProjectPhase), start, end, done, total: ts.length, late, color: k === 'sin' ? null : phaseColor(k as ProjectPhase) }
+    return { key: k, label: k === 'sin' ? 'Otras tareas' : phaseLabel(k as ProjectPhase), start, end, done, total: ts.length, late, color: k === 'sin' ? null : phaseColor(k as ProjectPhase), marks: marksOf(ts) }
   }).sort((a, b) => a.start.localeCompare(b.start))
 }
 
@@ -36,14 +46,15 @@ export function projectRows(projects: Project[], tasks: Task[]): GanttRow[] {
     const start = p.start_date ?? rows[0].start
     const end = p.target_date ?? rows.reduce((a, r) => (r.end > a ? r.end : a), '')
     const done = ts.filter((t) => t.done_at).length
-    return [{ key: p.id, label: p.title, sub: phaseLabel(p.phase), start, end, done, total: ts.length, late: rows.some((r) => r.late), color: p.color, href: `/proyectos/${p.id}?tab=seguimiento` }]
+    return [{ key: p.id, label: p.title, sub: phaseLabel(p.phase), start, end, done, total: ts.length, late: rows.some((r) => r.late), color: p.color, href: `/proyectos/${p.id}?tab=seguimiento`, marks: marksOf(ts) }]
   })
 }
 
 export default function Gantt({ rows }: { rows: GanttRow[] }) {
   if (!rows.length) return null
-  const min = rows.reduce((a, r) => (r.start < a ? r.start : a), rows[0].start)
-  const max = rows.reduce((a, r) => (r.end > a ? r.end : a), rows[0].end)
+  const dates = rows.flatMap((r) => [r.start, r.end, ...(r.marks ?? []).map((m) => m.date)])
+  const min = dates.reduce((a, d) => (d < a ? d : a), rows[0].start)
+  const max = dates.reduce((a, d) => (d > a ? d : a), rows[0].end)
   const t0 = parseDate(min).getTime()
   const span = Math.max(1, (parseDate(max).getTime() - t0) / 86400000 + 1)
   const pos = (d: string) => (((parseDate(d).getTime() - t0) / 86400000) / span) * 100
@@ -57,6 +68,14 @@ export default function Gantt({ rows }: { rows: GanttRow[] }) {
   }
   return (
     <div className="gantt">
+      {rows.some((r) => r.marks?.length) && (
+        <div className="gantt-legend tiny muted">
+          <span><i className="gantt-mark hecho" />Hecho</span>
+          <span><i className="gantt-mark pendiente" />Por hacer</span>
+          <span><i className="gantt-mark vencido" />Vencido</span>
+          <span><i className="gantt-today-key" />Hoy</span>
+        </div>
+      )}
       <div className="gantt-scale">
         {months.map((x) => <span key={x.left} style={{ left: `${x.left}%` }}>{x.label}</span>)}
       </div>
@@ -75,6 +94,9 @@ export default function Gantt({ rows }: { rows: GanttRow[] }) {
               <div className={`gantt-bar${r.late ? ' late' : ''}`} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%`, ['--c' as string]: r.color ?? 'var(--brand)' }} title={`${r.done} de ${r.total}`}>
                 <i style={{ width: `${r.total ? (r.done / r.total) * 100 : 0}%` }} />
               </div>
+              {(r.marks ?? []).map((m, i) => (
+                <span key={i} className={`gantt-mark ${m.state}`} style={{ left: `${pos(m.date) + 50 / span}%` }} title={m.title} />
+              ))}
               {now >= min && now <= max && <span className="gantt-today" style={{ left: `${pos(now)}%` }} />}
             </div>
           </div>

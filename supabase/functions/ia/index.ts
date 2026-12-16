@@ -80,6 +80,10 @@ const SCHEMAS: Record<string, Schema> = {
     notes: str,
   }),
   ocr: obj({ pages: { type: 'array', items: obj({ page: { type: 'integer' }, text: str }) } }),
+  draft: obj({
+    blocks: { type: 'array', items: obj({ type: { type: 'string', enum: ['h2', 'h3', 'p', 'li', 'ol'] }, text: str }) },
+    note: str,
+  }),
 }
 
 const DELIVER: Record<string, Schema> = {
@@ -121,6 +125,9 @@ Formateas referencias bibliográficas exactamente en el estilo que exige una rev
 Conviertes referencias bibliográficas escritas en cualquier estilo a datos estructurados. Separa apellidos y nombres o iniciales de cada autor. Deja vacío lo que no aparezca. year con cuatro dígitos.`,
   schedule: `${BASE}
 Lees roles de guardias, calendarios de clases o sesiones académicas de un servicio de cirugía. Extrae cada asignación como una entrada por persona y fecha: person con el nombre tal como aparece, date en AAAA-MM-DD (si el documento solo trae día, usa el mes y año indicados o los del documento), horario si aparece (HH:MM), kind guardia, clase u otro, title con el tema de la clase o el tipo de guardia (A, B, C, complementaria, etc.) y notes con sede, servicio o detalles. Si una fila asigna a varias personas, crea una entrada para cada una. En notes generales menciona dudas de lectura.`,
+  draft: `${BASE}
+Redactas borradores de secciones de artículos, protocolos, tesis y resúmenes de investigación quirúrgica con estilo académico formal, claro y conciso, siguiendo la guía EQUATOR del diseño (STROBE, CONSORT, PRISMA, CARE). Escribe solo lo que se pide (una sección, un párrafo, un resumen o el elemento indicado), en bloques: h2 y h3 para títulos, p para párrafos, li para viñetas y ol para elementos numerados.
+Citas: solo puedes citar las referencias de la lista recibida, escribiendo {{n}} justo después de la afirmación que sustenta, con n el número de la lista ({{2}}, o {{2}}{{5}} para varias). Nunca cites algo que no esté en la lista ni inventes autores, cifras, resultados o datos del estudio; donde haga falta un dato o una cita que no tienes escribe [pendiente]. No escribas la lista de referencias al final: la plataforma la arma. En note explica en una oración qué falta para completar la sección.`,
   ocr: `${BASE}
 Transcribe fielmente el texto de cada página del documento o de cada imagen (una página por imagen, en orden), conservando títulos, listas y tablas en texto plano. No resumas ni corrijas. Si una imagen muestra datos de un paciente (nombre, expediente), omítelos.`,
 }
@@ -348,6 +355,25 @@ Deno.serve(async (req) => {
         }
         content.push({ type: 'text', text: hint + '\n\nExtrae todas las asignaciones.' })
         return json(200, await structured(client, 'schedule', content, 32000))
+      }
+      case 'draft': {
+        const instruction = s(body.instruction, 2000).trim()
+        if (instruction.length < 3) throw new UserError('Escribe qué quieres que redacte')
+        const parts: string[] = []
+        const pid = s(body.project_id, 40)
+        if (pid) {
+          const { data: p } = await db.from('projects').select('title, summary, design, question, study_type, area, target_n, phase').eq('id', pid).maybeSingle()
+          if (p) parts.push(`Proyecto: ${p.title}\nPregunta: ${p.question ?? ''}\nDiseño: ${p.design ?? ''} ${p.study_type ?? ''}\nÁrea: ${p.area ?? ''}\nMuestra meta: ${p.target_n ?? ''}\nFase: ${p.phase ?? ''}\nResumen: ${s(p.summary, 3000)}`)
+          const { data: vs } = await db.from('project_variables').select('label, type, unit').eq('project_id', pid).order('position').limit(80)
+          if (vs?.length) parts.push('Variables: ' + vs.map((v) => `${v.label} (${v.type}${v.unit ? `, ${v.unit}` : ''})`).join('; '))
+        }
+        const title = s(body.title, 200)
+        if (title) parts.push(`Documento: ${title}`)
+        const doc = s(body.doc_text, 30000).trim()
+        if (doc) parts.push(`Texto actual del documento (para mantener coherencia; no lo repitas):\n${doc}`)
+        const refs = (Array.isArray(body.refs) ? body.refs : []).slice(0, 150).map((r, i) => `${i + 1}. ${s(r, 600)}`)
+        parts.push(refs.length ? `Referencias disponibles:\n${refs.join('\n')}` : 'No hay referencias disponibles: no cites, marca [pendiente] donde haga falta una cita.')
+        return json(200, await structured(client, 'draft', `${parts.join('\n\n')}\n\nRedacta: ${instruction}`, 16000))
       }
       case 'ocr': {
         const pdf = String(body.pdf ?? '')

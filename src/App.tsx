@@ -34,8 +34,11 @@ const Documents = lazy(() => import('./pages/Documents'))
 const Community = lazy(() => import('./pages/Community'))
 const ProgramDetail = lazy(() => import('./pages/ProgramDetail'))
 const Messages = lazy(() => import('./pages/Messages'))
+const Notices = lazy(() => import('./pages/Notices'))
+const DocEditor = lazy(() => import('./pages/DocEditor'))
 import { PresenceProvider } from './lib/presence'
 import { AssistantProvider } from './lib/assistant'
+import { NotificationsProvider } from './lib/notifications'
 
 export default function App() {
   const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
@@ -62,6 +65,7 @@ export default function App() {
 
   return (
     <PresenceProvider uid={profile.id}>
+    <NotificationsProvider uid={profile.id}>
     <AssistantProvider>
     <Layout>
       <Suspense fallback={<div className="skeleton" style={{ height: 120 }} />}>
@@ -88,6 +92,8 @@ export default function App() {
         <Route path="/estudio/fuentes" element={<Sources />} />
         <Route path="/referencias" element={<References />} />
         <Route path="/documentos" element={<Documents />} />
+        <Route path="/documentos/:id" element={<DocEditor />} />
+        <Route path="/avisos" element={<Notices />} />
         <Route path="/comunidad" element={<Community />} />
         <Route path="/comunidad/:id" element={<ProgramDetail />} />
         <Route path="/mensajes" element={<Messages />} />
@@ -96,6 +102,7 @@ export default function App() {
       </Suspense>
     </Layout>
     </AssistantProvider>
+    </NotificationsProvider>
     </PresenceProvider>
   )
 }

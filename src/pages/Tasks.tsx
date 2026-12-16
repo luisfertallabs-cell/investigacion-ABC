@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { isMine, myMemberships, tasksFor, toggleTask } from '../lib/data'
 import { daysUntil } from '../lib/format'
 import type { Project, Task } from '../lib/types'
-import { Empty, Skeleton } from '../components/ui'
+import { Empty, Progress, Segmented, Skeleton } from '../components/ui'
 import TaskItem from '../components/TaskItem'
 
 type Scope = 'mias' | 'todas'
@@ -16,6 +17,8 @@ export default function Tasks() {
   const [filter, setFilter] = useState<string>('')
   const [scope, setScope] = useState<Scope>('mias')
   const [showDone, setShowDone] = useState(false)
+  const [view, setView] = useState<'proyecto' | 'fecha'>(() => (localStorage.getItem('tareas-vista') as 'proyecto' | 'fecha') || 'proyecto')
+  const [folded, setFolded] = useState<string[]>([])
 
   useEffect(() => {
     if (!profile) return
@@ -50,18 +53,33 @@ export default function Tasks() {
   ]
   const done = list.filter((t) => t.done_at)
   const projectIds = [...new Set((tasks ?? []).map((t) => t.project_id))]
+  const byProject = projectIds
+    .filter((id) => !filter || id === filter)
+    .map((id) => {
+      const all = (tasks ?? []).filter((t) => t.project_id === id)
+      const mine = list.filter((t) => t.project_id === id)
+      const open = mine.filter((t) => !t.done_at).sort((a, b) => a.due_date.localeCompare(b.due_date))
+      return {
+        id, project: projects.find((p) => p.id === id), open,
+        late: open.filter((t) => (daysUntil(t.due_date) ?? 0) < 0).length,
+        week: open.filter((t) => { const d = daysUntil(t.due_date) ?? 0; return d >= 0 && d <= 7 }).length,
+        pct: all.length ? (all.filter((t) => t.done_at).length / all.length) * 100 : 0,
+      }
+    })
+    .filter((g) => g.open.length)
+    .sort((a, b) => b.late - a.late || (a.open[0]?.due_date ?? '').localeCompare(b.open[0]?.due_date ?? ''))
+  const setV = (v: 'proyecto' | 'fecha') => { setView(v); localStorage.setItem('tareas-vista', v) }
 
   return (
     <>
       <div className="page-head">
         <h1>Tareas</h1>
         <div className="row wrap">
-          {isCoordinator && (
-            <div className="segmented">
-              <button className={scope === 'mias' ? 'on' : ''} onClick={() => setScope('mias')}>Mías</button>
-              <button className={scope === 'todas' ? 'on' : ''} onClick={() => setScope('todas')}>Todas</button>
-            </div>
-          )}
+          <Segmented value={view} onChange={setV} options={[{ value: 'proyecto', label: 'Por proyecto' }, { value: 'fecha', label: 'Por fecha' }]} />
+          <div className="segmented">
+            <button className={scope === 'mias' ? 'on' : ''} onClick={() => setScope('mias')}>Mías</button>
+            <button className={scope === 'todas' ? 'on' : ''} onClick={() => setScope('todas')}>{isCoordinator ? 'Todas' : 'Del equipo'}</button>
+          </div>
           {projectIds.length > 1 && (
             <select className="select" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 240 }}>
               <option value="">Todos los proyectos</option>
@@ -73,7 +91,31 @@ export default function Tasks() {
 
       {!tasks ? <Skeleton h={70} n={5} /> : !list.length ? <Empty icon="check">Sin tareas asignadas</Empty> : (
         <>
-          {groups.filter((g) => g.items.length).map((g) => (
+          {view === 'proyecto' && byProject.map((g) => {
+            const shut = folded.includes(g.id)
+            return (
+              <section key={g.id} className="task-project" style={{ ['--c' as string]: g.project?.color ?? 'var(--brand)' }}>
+                <div className="task-project-head">
+                  <button className="fold" aria-expanded={!shut} onClick={() => setFolded(shut ? folded.filter((x) => x !== g.id) : [...folded, g.id])}>
+                    <span className="swatch" />
+                    <span className="strong clamp">{g.project?.title ?? 'Proyecto'}</span>
+                  </button>
+                  <span className="small muted">{g.open.length} pendientes</span>
+                  {g.late > 0 && <span className="chip late">{g.late} vencidas</span>}
+                  {g.week > 0 && <span className="chip soon">{g.week} esta semana</span>}
+                  <span className="spacer" />
+                  <div style={{ width: 120 }}><Progress value={g.pct} /></div>
+                  <Link className="btn quiet sm" to={`/proyectos/${g.id}?tab=plan`}>Abrir</Link>
+                </div>
+                {!shut && (
+                  <div className="stack stagger">
+                    {g.open.map((t) => <TaskItem key={t.id} task={t} canToggle onToggle={onToggle} />)}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+          {view === 'fecha' && groups.filter((g) => g.items.length).map((g) => (
             <section key={g.label} className="section" style={{ marginTop: 0, marginBottom: 32 }}>
               <div className="section-head"><h2>{g.label}</h2><span className="muted small">{g.items.length}</span></div>
               <div className="stack stagger">

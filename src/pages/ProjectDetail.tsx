@@ -19,6 +19,9 @@ import FollowTab from '../components/project/FollowTab'
 import SubmissionsTab from '../components/project/SubmissionsTab'
 import { studyType } from '../lib/roadmap'
 import RefManager from '../components/refs/RefManager'
+import ProjectPulse from '../components/project/ProjectPulse'
+import DocsList from '../components/docs/DocsList'
+import { useProjectLive } from '../lib/notifications'
 
 type Tab = 'plan' | 'seguimiento' | 'datos' | 'variables' | 'equipo' | 'envios' | 'referencias' | 'documentos' | 'mensajes' | 'asesor'
 const TABS: { id: Tab; label: string }[] = [
@@ -45,6 +48,7 @@ export default function ProjectDetail() {
   const [membership, setMembership] = useState<Member | null>(null)
   const [variables, setVariables] = useState<Variable[]>([])
   const [loading, setLoading] = useState(true)
+  const [rev, setRev] = useState(0)
   const tab = (params.get('tab') as Tab) || 'plan'
 
   const loadVariables = useCallback(async () => {
@@ -68,6 +72,9 @@ export default function ProjectDetail() {
   }, [id, profile, loadVariables])
 
   useEffect(() => { load() }, [load])
+  // Cambios del equipo en tiempo real: se recargan proyecto, membresía y pestañas.
+  const onLive = useCallback(() => { load(); setRev((r) => r + 1) }, [load])
+  useProjectLive(project ? id : undefined, onLive)
 
   if (loading) return <Skeleton h={120} n={3} />
   if (!project || !profile) {
@@ -75,7 +82,7 @@ export default function ProjectDetail() {
   }
 
   const isMember = membership?.status === 'aceptado'
-  const manage = canManage(project, profile.id, isCoordinator)
+  const manage = canManage(project, profile.id, isCoordinator, membership)
   const full = manage || isMember
   const phaseIndex = PROJECT_PHASES.findIndex((p) => p.value === project.phase)
 
@@ -132,6 +139,7 @@ export default function ProjectDetail() {
             {project.blocker && <div><div className="tiny muted">Bloqueo</div><p className="small" style={{ color: 'var(--late)' }}>{project.blocker}</p></div>}
           </div>
         )}
+        {full && <ProjectPulse projectId={id} rev={rev} />}
         {(congress || project.target_n || project.target_date) && (
           <div className="card flat stack" style={{ gap: 14 }}>
             {congress && (
@@ -210,18 +218,26 @@ export default function ProjectDetail() {
             ))}
           </div>
           <div className="page" key={tab}>
-            {tab === 'plan' && <PlanTab project={project} manage={manage} onProject={setProject} />}
-            {tab === 'seguimiento' && <FollowTab project={project} manage={manage} onProject={setProject} />}
+            {tab === 'plan' && <PlanTab project={project} manage={manage} onProject={setProject} rev={rev} />}
+            {tab === 'seguimiento' && <FollowTab project={project} manage={manage} onProject={setProject} rev={rev} />}
             {tab === 'envios' && <SubmissionsTab projectId={id} manage={manage} />}
             {tab === 'datos' && <DataTab project={project} variables={variables} manage={manage} />}
             {tab === 'variables' && <VariablesTab projectId={id} variables={variables} onChange={loadVariables} manage={manage} />}
-            {tab === 'equipo' && <TeamTab project={project} manage={manage} />}
+            {tab === 'equipo' && <TeamTab project={project} manage={manage} rev={rev} onChanged={load} />}
             {tab === 'referencias' && (
               <RefManager scope={{ project_id: project.id }} canEdit initialStyle={project.ref_style}
                 searchHint={project.title}
                 onStyle={manage ? (st) => { supabase.from('projects').update({ ref_style: st }).eq('id', project.id).then(() => setProject({ ...project, ref_style: st })) } : undefined} />
             )}
-            {tab === 'documentos' && <DocumentsTab project={project} manage={manage} onProject={setProject} />}
+            {tab === 'documentos' && (
+              <>
+                <DocsList projectId={project.id} refStyle={project.ref_style} />
+                <details className="external-links">
+                  <summary className="small muted">Enlaces externos (Drive y otros archivos)</summary>
+                  <DocumentsTab project={project} manage={manage} onProject={setProject} />
+                </details>
+              </>
+            )}
             {tab === 'mensajes' && <MessagesTab projectId={id} manage={manage} />}
             {tab === 'asesor' && <AdvisorTab projectId={id} />}
           </div>

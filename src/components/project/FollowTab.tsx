@@ -12,7 +12,7 @@ import FollowCard from '../followup/FollowCard'
 import WeeklyCard from '../followup/WeeklyCard'
 import Gantt, { phaseRows } from '../followup/Gantt'
 
-export default function FollowTab({ project, manage, onProject }: { project: Project; manage: boolean; onProject: (p: Project) => void }) {
+export default function FollowTab({ project, manage, onProject, rev = 0 }: { project: Project; manage: boolean; onProject: (p: Project) => void; rev?: number }) {
   const { profile } = useAuth()
   const toast = useToast()
   const [data, setData] = useState<FollowData | null>(null)
@@ -24,7 +24,7 @@ export default function FollowTab({ project, manage, onProject }: { project: Pro
     if (!profile) return
     setData(await loadFollowData([project], profile))
   }
-  useEffect(() => { load() }, [project.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load() }, [project.id, rev]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const items = useMemo(() => (profile && data
     ? computeFollowUp({ me: profile.id, projects: [project], tasks: data.tasks, submissions: data.submissions, people: data.people, nudges: data.nudges })

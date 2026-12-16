@@ -110,6 +110,8 @@ export interface Task {
   start_date?: string | null
   guide?: string
   done_at: string | null
+  done_by?: string | null
+  created_at?: string
 }
 
 export interface RecordRow {
@@ -265,6 +267,7 @@ export interface Program {
   start_date: string | null
   end_date: string | null
   open: boolean
+  self_coordinator?: boolean
   created_by: string | null
   created_at: string
 }
@@ -275,6 +278,8 @@ export interface ProgramMember {
   role: 'admin' | 'integrante'
   status: 'aceptado' | 'solicitado'
   joined_at: string
+  designated_at?: string | null
+  designated_by?: string | null
 }
 
 export interface DirectMessage {
