@@ -1,6 +1,6 @@
 # Investigación ABC: contexto para agentes
 
-Plataforma web para residentes de cirugía del Centro Médico ABC (hospital privado, México). Sirve para construir bases de datos de pacientes con variables definidas por coordinación, dar seguimiento a proyectos de investigación por fases, con roles, autoría y fechas límite, llevar una agenda personal y un calendario compartido por grupo, discutir investigación con un asesor de IA (Claude) y consultar congresos de cirugía general y especialidades quirúrgicas.
+Plataforma web para residentes de cirugía del Centro Médico ABC (hospital privado, México), dividida en dos ventanas: **Estudio** (planes anuales, fuentes, guías, tarjetas con repetición espaciada, presentaciones y evaluaciones) e **Investigación** (proyectos, seguimiento, tareas, referencias, documentos y congresos). Lo general (inicio con resumen semanal, agenda, pacientes, comunidad con programas y mensajes, conversaciones con el asistente) está en ambas. Sirve para construir bases de datos de pacientes con variables definidas por coordinación, dar seguimiento a proyectos de investigación por fases, con roles, autoría y fechas límite, llevar una agenda personal y un calendario compartido por grupo, discutir investigación con un asesor de IA (Claude) y consultar congresos de cirugía general y especialidades quirúrgicas. Un asistente (Claude) está disponible en todas las pantallas con el contexto de lo que el usuario ve.
 
 La investigación es guiada: de una idea, el asesor propone pregunta, diseño y riesgos; la plataforma arma una ruta por tipo de estudio, repartida día a día hasta la fecha de envío, enseña cómo hacer cada tarea, muestra qué integrante va al día y redacta mensajes de seguimiento para copiar o abrir en WhatsApp. Esta parte proviene de la fusión con otra plataforma de un compañero (plantillas por tipo de estudio, motor de recordatorios con tonos, plan semanal, Gantt, envíos a revistas, banco de ideas y plan de congresos).
 
@@ -11,6 +11,7 @@ Lee este documento completo antes de modificar el proyecto.
 | Rol | Qué hace |
 | --- | --- |
 | Residente | Se registra, define especialidad y subespecialidad, crea sus propios proyectos (y los administra como investigador principal), acepta invitaciones o solicita unirse a proyectos abiertos, captura pacientes, marca tareas como hechas, escribe en los mensajes del proyecto, usa agenda, calendario de sus grupos y asesor, consulta congresos y activa subespecialidades. |
+| Administrador de programa | Quien crea un programa (por ejemplo "Investigación Cirugía General ABC 2027 a 2028") o a quien se nombra admin: ve a los integrantes con su última conexión y su actividad, acepta solicitudes, nombra admins, comparte planes de estudio y documentos con el programa, e importa roles de guardias o clases para asignarlos a cada integrante. |
 | Coordinador | Todo lo anterior, más administrar cualquier proyecto: editarlo, cambiar su fase, definir variables, generar el plan de trabajo, invitar residentes, asignar roles y orden de autoría, agregar coautores externos, aceptar solicitudes, administrar congresos, crear grupos, publicar eventos para todos y asignar roles de usuario. |
 
 Quien crea un proyecto lo administra (`can_manage(project)`: coordinador o `projects.created_by`): edita datos, color y fase, plan, variables, equipo, coautores y documentos. Al crearlo queda como integrante aceptado con rol "Investigador principal" y orden de autoría 1 (salvo si es coordinador). En el frontend se usa `canManage(project, uid, isCoordinator)` de `src/lib/data.ts`.
@@ -19,14 +20,15 @@ Todo usuario nuevo es `residente`. El rol solo lo cambia un coordinador (pantall
 
 ## 2. Principios de diseño (obligatorios)
 
-1. Sencillo, formal, minimalista. Solo el texto absolutamente necesario.
-2. En textos visibles de la interfaz **no usar** viñetas o puntos medios, guiones largos (U+2014), guiones cortos (U+2013) ni guiones como separadores. Para separar datos usar comas o el conector "al" en rangos de fechas (`12 al 15 jun 2027`).
+1. Sencillo, formal, sobrio y humano: aspecto de papel y tinta, no de "fachada de IA". Sin degradados, brillos, destellos ni iconos de chispa; sombras mínimas, esquinas de 6 a 8 px, líneas finas. Solo el texto absolutamente necesario.
+2. En textos visibles de la interfaz **no usar** viñetas o puntos medios, guiones largos (U+2014), guiones cortos (U+2013) ni guiones como separadores. Para separar datos usar comas o el conector "al" en rangos de fechas (`12 al 15 jun 2027`). Única excepción: el texto de una referencia bibliográfica formateada, donde APA, Harvard, Chicago e IEEE exigen guion corto en rangos de páginas (`src/lib/refs.ts`).
 3. Español de México. Fechas con `toLocaleDateString('es-MX')`.
 4. Transiciones suaves y relajantes: curva `--ease` (`cubic-bezier(0.22, 0.61, 0.36, 1)`), duraciones de 0.35 a 0.6 s, animación `rise` al cambiar de página, `stagger` en listas. Respetar `prefers-reduced-motion`.
-5. Paleta tomada del logo: azul `#0072CE`, profundo `#0B4F8A`. Tipografías: Libre Caslon Text (títulos `h1`, evoca el logotipo) e Inter (interfaz).
+5. Paleta: fondo papel cálido `#F3F0E8`, superficies `#FFFDF9`, tinta `#1D2126`, barra lateral oscura `#1E252C`, azul marino del logotipo `#1B4F7E` (profundo `#123A5E`) para acciones, y acento latón `#9A7440` en etiquetas superiores (`.eyebrow`), selección activa y contadores. Variables en `:root` de `src/styles.css`. Tipografías: Libre Caslon Text (títulos, guías, tarjetas, referencias) e IBM Plex Sans (interfaz).
 6. Estados de urgencia por color: vencido (rojo), 7 días o menos (ámbar), resto neutro.
-7. Escritorio con barra lateral; móvil con barra inferior flotante de 5 pestañas (Inicio, Agenda, Proyectos, Seguimiento, Pacientes). Asesor, Congresos, Tareas, Equipo y Perfil van en la barra superior móvil.
-8. Investigación, agenda, ideas y asesor: nunca pedir ni guardar nombre o expediente del paciente, solo **folio** (LFPDPPP). La única excepción es el módulo **Pacientes** (expediente clínico), que sí guarda nombre e ISH porque es documentación asistencial: solo lo ve quien registró al paciente y, si lo comparte, su grupo (coordinación no tiene acceso), y la Edge Function `notas` nunca envía nombre ni ISH al modelo (los sustituye si aparecen en el texto).
+7. Escritorio con barra lateral oscura: interruptor Estudio e Investigación, las secciones de la ventana elegida (Estudio: Plan de estudio, Repaso, Fuentes; Investigación: Proyectos, Seguimiento, Tareas, Referencias, Documentos, Congresos) y General (Inicio, Agenda, Pacientes, Comunidad, Mensajes, Conversaciones, Equipo para coordinación). Móvil con barra inferior de 5 pestañas (Inicio, Agenda, Estudio, Investigación, Comunidad) y una fila de secciones de la ventana actual; Pacientes, Conversaciones, Equipo y Perfil van en la barra superior. Botón "Preguntar" flotante en todas las pantallas salvo Conversaciones, Pacientes y Mensajes.
+8. Investigación, estudio, agenda, ideas y asistente: nunca pedir ni guardar nombre o expediente del paciente, solo **folio** (LFPDPPP). La única excepción es el módulo **Pacientes** (expediente clínico), que sí guarda nombre e ISH porque es documentación asistencial: solo lo ve quien registró al paciente y, si lo comparte, su grupo (coordinación no tiene acceso), y la Edge Function `notas` nunca envía nombre ni ISH al modelo (los sustituye si aparecen en el texto). El asistente flotante no aparece en Pacientes, su contexto global no incluye pacientes ni notas clínicas, y la bitácora `activity` tampoco.
+9. Menos ruido: los avisos y recordatorios son semanales por omisión (`profiles.follow_frequency = 'semanal'`): Inicio muestra la semana completa y el seguimiento agrupado por persona; solo quien elige "Diario" en Perfil ve los avisos de hoy primero. Contadores en la navegación solo para invitaciones y mensajes sin leer.
 
 ## 3. Stack
 
@@ -35,6 +37,7 @@ Todo usuario nuevo es `residente`. El rol solo lo cambia un coordinador (pantall
 | Frontend | Node 22, React 18, TypeScript estricto, Vite 5, React Router 6 (`HashRouter`) |
 | Estilos | CSS propio en `src/styles.css` con variables, sin framework |
 | Backend | Supabase (Postgres, Auth con correo y contraseña, RLS, Realtime para mensajes) vía `@supabase/supabase-js` |
+| Lectura de archivos | `pdfjs-dist` (PDF, carga diferida con worker) y `mammoth` (Word) en el navegador; los PDF escaneados se transcriben con la Edge Function `ia` |
 | Asesor IA | Edge Function `supabase/functions/asesor` (Deno) con `@anthropic-ai/sdk`, modelo `claude-opus-5-5`, búsqueda web y respuesta en streaming SSE |
 | Hosting | GitHub Pages con GitHub Actions |
 
@@ -48,7 +51,7 @@ Supabase Auth usa `flowType: 'pkce'`: los enlaces de correo regresan con `?code=
 index.html                     favicon, fuentes, raíz
 public/                        logo.png, favicon.ico, favicon.png, apple-touch-icon.png, icon-512.png
 src/main.tsx                   providers: HashRouter, AuthProvider, ToastProvider
-src/App.tsx                    enrutamiento y guardas (config, sesión, perfil completo, rol)
+src/App.tsx                    enrutamiento (páginas con carga diferida), guardas y providers de presencia y asistente
 src/styles.css                 sistema de diseño completo
 src/lib/supabase.ts            cliente y appUrl()
 src/lib/auth.tsx               sesión, perfil, catálogo de especialidades, recuperación de contraseña
@@ -64,12 +67,24 @@ src/lib/followupData.ts        carga de tareas, envíos, recordatorios y contact
 src/lib/stats.ts               tamaño de muestra (dos proporciones, dos medias, una proporción, casos y controles)
 src/lib/google.ts              Google Drive en el navegador (Identity Services, alcance drive.file): carpeta, documentos, compartir
 src/lib/templates.ts           plantillas de Google Docs prellenadas (protocolo, resumen, artículo, en blanco)
+src/lib/ia.ts                  cliente de la Edge Function ia (acciones JSON) y fileToBase64
+src/lib/study.ts               meses, uploadSource (extraer, OCR si es escaneado, fragmentos), saveTopics, generateCards, saveAIRefs
+src/lib/extract.ts             extracción de texto de PDF, Word y texto; chunk en fragmentos de ~1500 caracteres
+src/lib/srs.ts                 repetición espaciada SM 2 con 4 botones (Otra vez, Difícil, Bien, Fácil)
+src/lib/refs.ts                referencias: estilos (Vancouver, AMA, APA, Harvard, Chicago, IEEE), revistas, formatRef, importación DOI (CrossRef), PMID y búsqueda (PubMed E-utilities), RIS y BibTeX
+src/lib/presence.tsx           PresenceProvider (canal Realtime "presencia", touch_presence, people_status, mensajes sin leer), useRoom (quién ve un documento)
+src/lib/programs.ts            usePrograms, isAdmin, isIn
+src/lib/assistant.tsx          estado del asistente flotante (abrir con texto, tema de estudio abierto)
 src/components/ui.tsx          Modal (en portal sobre body), Toast, Field, Segmented, Deadline, DateBox, Progress, Skeleton, Empty
 src/components/Markdown.tsx    markdown seguro sin HTML para respuestas del asesor
 src/components/GroupsPanel.tsx grupos y sus integrantes (pantalla Equipo)
 src/components/agenda/         CalendarView (mes, capas y eventos de grupo)
 src/components/advisor/        AdvisorChat (conversación con streaming), ResearchTools (calculadoras y guías)
-src/components/Layout.tsx      barra lateral, barra móvil, contadores de pendientes
+src/components/Layout.tsx      barra lateral con interruptor Estudio e Investigación, barra móvil, fila de secciones
+src/components/AssistantDrawer.tsx botón Preguntar y panel lateral del asistente con el contexto de la pantalla
+src/components/ScheduleImport.tsx importar roles de guardias o clases (PDF, Word o texto) y asignarlos por persona
+src/components/refs/           RefManager (gestor de referencias reutilizable en Referencias, proyectos y temas)
+src/components/study/          SlideDeck (visor de presentaciones con pantalla completa y esquema)
 src/components/TaskItem.tsx    tarea con casilla, fecha, pasos desplegables
 src/components/ProfileSteps.tsx pasos de datos personales y residencia (registro, onboarding, perfil)
 src/components/project/        PlanTab, FollowTab, DataTab, VariablesTab, TeamTab (autores y roles), SubmissionsTab, DocumentsTab, MessagesTab, AdvisorTab, Roadmap (selector de tipo, asignación por fase, vista previa, RoadmapModal)
@@ -77,28 +92,32 @@ src/components/followup/       FollowCard (mensaje con Copiar, WhatsApp y Ya le 
 src/components/IdeasPanel.tsx  banco de ideas; ProposalView.tsx muestra la propuesta del asesor
 src/pages/                     Login, Register, Recover, UpdatePassword, Onboarding, Setup,
                                Dashboard, Agenda, Patients, PatientDetail, Advisor, Projects, ProjectDetail, ProjectWizard (nuevo),
-                               ProjectEditor (editar), FollowUp, Tasks, Congresses, Profile, Team
+                               ProjectEditor (editar), FollowUp, Tasks, Congresses, Profile, Team,
+                               References, Documents, Community, ProgramDetail, Messages
+src/pages/study/               StudyHome, PlanView, TopicView, Review, QuizView, Sources
 supabase/migrations/           esquema, RLS y catálogos
 supabase/functions/asesor/     Edge Function del asesor de investigación
 supabase/functions/notas/      Edge Function que redacta notas clínicas con memoria acumulada del paciente
 supabase/functions/guia/       Edge Function que convierte una idea en propuesta estructurada (JSON)
+supabase/functions/ia/         Edge Function de Estudio, referencias, importación de roles y OCR (acciones JSON)
 .github/workflows/             deploy.yml (Pages)
 ```
 
 ## 5. Flujo de usuario
 
-1. **Registro** en 3 pasos con barra de progreso: cuenta (correo, contraseña de 8 o más), sobre ti (nombre completo, género, fecha de nacimiento), residencia (especialidad, subespecialidad opcional, año R1 a R6). Los datos viajan en `options.data` de `signUp` y el trigger `handle_new_user` crea el perfil, así funciona aunque la confirmación por correo esté activa.
+1. **Registro** en 3 pasos con barra de progreso: cuenta (correo, contraseña de 8 o más), sobre ti (nombre completo, género, fecha de nacimiento), residencia (especialidad, subespecialidad opcional, año R1 a R6) y, si hay programas con alta libre, el programa al que se da de alta (`program_id` en los metadatos; el trigger `join_program_on_signup` lo inscribe). Los datos viajan en `options.data` de `signUp` y el trigger `handle_new_user` crea el perfil, así funciona aunque la confirmación por correo esté activa.
 2. Si un perfil está incompleto se muestra **Onboarding** antes de entrar.
-3. **Inicio**: saludo, tres métricas (tareas pendientes, proyectos, días para el siguiente envío), invitaciones con aceptar o rechazar, próximas 5 tareas, "Seguimiento de hoy" (hasta 5 avisos del motor de seguimiento) y recomendaciones "Para ti" (congresos y proyectos abiertos de su área).
+3. **Inicio** (resumen semanal): saludo, cuatro métricas (pendientes de la semana, atrasados, tarjetas por repasar, días para el siguiente envío), invitaciones, "Tu semana" de lunes a domingo con clases, guardias, pendientes, eventos de grupo, tareas de proyecto y cierres de congreso, una línea de atrasados, "Estudio de este mes", "Seguimiento de la semana" (una línea por persona con cuántos pendientes tiene) y recomendaciones "Para ti".
 4. **Agenda**: pestañas Pendientes y Calendario.
-   1. Pendientes personales por categoría (Investigación, Clase, Notas de evolución, Notas del día) con captura rápida para hoy, fecha y hora opcionales, notas y casilla para tacharlos. Al crear uno se puede elegir "Para" un compañero (`teammates()`: quien comparte proyecto aceptado o grupo); le aparece con "De Nombre" en su agenda y calendario, y quien lo asignó lo ve en "Asignados a otros" (puede retirarlo mientras no esté hecho). Agrupados en Vencidos, Hoy, Próximos y Sin fecha; los tachados se ocultan y pueden limpiarse. En Investigación también aparecen las etapas de proyecto asignadas.
-   2. Calendario mensual con capas activables: eventos de grupo, pendientes propios, etapas de proyectos y congresos (fechas y cierre de envío). Los integrantes de un grupo publican eventos (clase, sesión, guardia, examen, reunión) en su calendario; solo coordinación publica para todos.
+   1. "Importar guardias o clases": sube el rol en PDF, Word o texto; la Edge Function `ia` (acción `schedule`) extrae persona, fecha, horario y tipo; los nombres se empatan con las personas a las que puede asignar (él mismo y `teammates()`); se revisa en una tabla y se crean los pendientes de cada quien. El administrador de un programa lo hace desde el programa para todos sus integrantes.
+   2. Pendientes personales por categoría (Investigación, Clase, Guardia, Notas de evolución, Notas del día) con captura rápida para hoy, fecha y hora opcionales, notas y casilla para tacharlos. Al crear uno se puede elegir "Para" un compañero (`teammates()`: quien comparte proyecto aceptado o grupo); le aparece con "De Nombre" en su agenda y calendario, y quien lo asignó lo ve en "Asignados a otros" (puede retirarlo mientras no esté hecho). Agrupados en Vencidos, Hoy, Próximos y Sin fecha; los tachados se ocultan y pueden limpiarse. En Investigación también aparecen las etapas de proyecto asignadas.
+   3. Calendario mensual con capas activables: eventos de grupo, pendientes propios, etapas de proyectos y congresos (fechas y cierre de envío). Los integrantes de un grupo publican eventos (clase, sesión, guardia, examen, reunión) en su calendario; solo coordinación publica para todos.
 5. **Pacientes** (expediente clínico): lista de hospitalizados y egresados con cama, nombre, ISH y día de estancia; alta de paciente con nombre, ISH, cama, edad, sexo, fecha de ingreso y diagnóstico; se puede compartir con un grupo propio.
    1. Nueva nota: tipo (Urgencias, Ingreso, Evolución, Operatoria), fecha, texto libre como se dictaría y hasta 6 imágenes (se reducen a 1568 px JPEG en el navegador y no se guardan). La Edge Function `notas` redacta con formato NOM 004, usa todas las notas previas del paciente como memoria acumulada (días de estancia y postoperatorios, antibióticos, tendencias, resumen acumulado de la estancia), arma la nota de ingreso a partir de las de urgencias, nunca inventa datos (pone [pendiente]) y cierra con "Sustento de la conducta" y "Referencias" con enlaces reales de su búsqueda web (guías WSES, SAGES, ERAS, Tokio, etc.).
    2. Notas en orden cronológico: copiar en texto plano con encabezado de identificación, editar o eliminar las propias.
    3. Expediente: vista imprimible (o PDF) con todas las notas en orden, nombre e ISH en cada una y quien la elaboró.
    4. Egreso y reingreso.
-6. **Asesor**: conversaciones personales con un asesor de investigación (perfil de investigador con maestría y doctorado en ciencias médicas) con streaming y búsqueda de literatura; pestaña Herramientas con calculadoras de tamaño de muestra, Rutas de aprendizaje (cada tipo de estudio con sus fases, semanas típicas y el "Cómo hacerlo" de cada tarea), guías EQUATOR y recursos.
+6. **Conversaciones** (`/asesor`) y **asistente flotante**: el botón Preguntar abre un panel con el asistente en cualquier pantalla; conoce la pantalla y, en Estudio, el tema abierto. En conversaciones personales recibe el contexto del usuario (proyectos, tareas y agenda de 14 días, planes y temas del mes, tarjetas pendientes, resultados recientes, mensajes sin leer) y puede usar dos herramientas: `crear_pendiente` (anota en la agenda) y `crear_tarjetas` (agrega tarjetas de repaso). Busca fragmentos de las fuentes de estudio del usuario. Historial completo en Conversaciones: conversaciones personales con un asesor de investigación (perfil de investigador con maestría y doctorado en ciencias médicas) con streaming y búsqueda de literatura; pestaña Herramientas con calculadoras de tamaño de muestra, Rutas de aprendizaje (cada tipo de estudio con sus fases, semanas típicas y el "Cómo hacerlo" de cada tarea), guías EQUATOR y recursos.
 7. **Proyectos**: botón Nuevo proyecto para todos; pestañas Mis proyectos, Disponibles (ordenados por afinidad), Ideas y Todos (coordinador, con exportación CSV del portafolio). Cada tarjeta muestra estado, tipo de estudio, fase, avance del plan, la siguiente fecha, el color elegido y la etiqueta Bloqueado si tiene bloqueo.
    1. Ideas: banco personal de ideas (opcionalmente compartidas con todos). "Pedir propuesta" llama a la Edge Function `guia`, que devuelve pregunta, diseño, tipo de estudio, factibilidad, riesgos, primeros pasos, qué aprender y tareas adaptadas por fase. "Convertir en proyecto" abre el asistente prellenado.
 8. **Detalle de proyecto**: introducción, pregunta de investigación, bloqueo (en rojo), congreso objetivo, meta de envío (`target_date`), muestra meta y barra de 9 fases (Idea, Protocolo, Comité de ética, Recolección, Análisis, Redacción, Envío, Revisión por pares, Publicado) que quien administra cambia con un clic. Quien no participa ve aceptar o rechazar (invitación), retirar (solicitud) o "Me interesa" (proyecto abierto). Integrantes y quien administra ven pestañas:
@@ -119,10 +138,21 @@ supabase/functions/guia/       Edge Function que convierte una idea en propuesta
    5. Ruta: vista previa por fase y los primeros 10 días uno por uno. `buildRoadmap` reparte cada tarea en días hábiles proporcionales; las de 7 días o menos se dividen en filas diarias ("día k de n") y las largas en semanales ("semana k de n"), con meta de avance y guía.
    Al crear inserta el proyecto, invitaciones y tareas, y abre la pestaña Plan.
 10. **Seguimiento** (`/seguimiento`): pestañas Hoy ("Lo tuyo" y "Tu equipo"), Semana y Cronograma de todos sus proyectos; el coordinador alterna Mis proyectos o Todos. `computeFollowUp` genera avisos con tono: escalar (vencida 7 días o más), pedir fecha (vencida), recordar (vence en 0 a 2 días), arrancar (inicia una tarea larga), avance (mitad de una tarea larga), destrabar (bloqueo), check in (proyectos llevados por otra persona, cada N semanas), registrar, urgente, editorial (8 semanas o más en revisión), reenviar, congreso, e hitos de congreso. Cada aviso trae un mensaje editable en tú o usted (usted por omisión para externos, coordinadores, Dr. o Dra. y residentes de año mayor), con Copiar, WhatsApp (`wa.me`, prefijo 52 para 10 dígitos; sin celular abre WhatsApp para elegir contacto) y "Ya le escribí", que lo registra en `project_nudges` y lo silencia 1 día (tonos fuertes) o 2. No hay envío automático.
-11. **Tareas**: agrupadas en Vencidas, Esta semana, Próximas y Completadas; filtro por proyecto; el coordinador alterna Mías o Todas.
-12. **Congresos**: Mi plan (congresos con estrella, siempre visibles aunque sean de subespecialidad, con hitos internos a 90, 30, 14, 3 y 0 días del cierre y decisión "¿Mandamos trabajo?"; los hitos de los próximos 7 días aparecen en Seguimiento), Convocatorias abiertas (por fecha límite), Próximos y Pasados; filtro "Mi área"; etiqueta "Por confirmar" cuando la fuente no es oficial. Por omisión solo se muestran congresos generales y de especialidades troncales (cirugía general, urología, vascular, etc.); los de subespecialidad (colorrectal, bariátrica, mínima invasión, pared abdominal...) aparecen solo si el usuario los activa en "Subespecialidades" (`profiles.congress_subspecialties`, función `congressVisible`). El coordinador puede marcar "Ver todos" para administrarlos.
-13. **Perfil**: editar datos, residencia (afecta recomendaciones) y celular (solo lo ven sus compañeros de proyecto, para WhatsApp), salir.
-14. **Equipo** (coordinador): pestaña Personas (tabla con año, especialidad, género, edad y selector de rol) y pestaña Grupos y calendarios (crear grupos y elegir integrantes).
+11. **Referencias** (`/referencias`, pestaña Referencias de cada proyecto y de cada tema): agregar por DOI o PMID, buscar en PubMed, pegar en cualquier formato (RIS y BibTeX se leen localmente; lo demás lo interpreta la acción `ref_parse`), "Buscar recientes" (acción `refs_search`, guías y artículos clave verificados por búsqueda web) y captura manual. Estilos Vancouver, AMA, APA, Harvard, Chicago, IEEE y revistas comunes; "Otra revista" consulta sus instrucciones para autores (acción `ref_format`) y da formato a toda la lista. Reordenar (estilos numerados), copiar con formato (HTML y texto), exportar RIS y BibTeX. El estilo del proyecto se guarda en `projects.ref_style`.
+12. **Documentos** (`/documentos`): todos los archivos de Google de sus proyectos (`project_documents`) y de sus programas o personales (`shared_docs`). Nuevo Documento, Hoja o Presentación abre Google en otra pestaña y pide pegar el enlace; visor integrado (edición o vista previa en iframe, con "Abrir en Google" como respaldo) que muestra quién lo está viendo en ese momento (`useRoom`).
+13. **Tareas**: agrupadas en Vencidas, Esta semana, Próximas y Completadas; filtro por proyecto; el coordinador alterna Mías o Todas.
+14. **Congresos**: Mi plan (congresos con estrella, siempre visibles aunque sean de subespecialidad, con hitos internos a 90, 30, 14, 3 y 0 días del cierre y decisión "¿Mandamos trabajo?"; los hitos de los próximos 7 días aparecen en Seguimiento), Convocatorias abiertas (por fecha límite), Próximos y Pasados; filtro "Mi área"; etiqueta "Por confirmar" cuando la fuente no es oficial. Por omisión solo se muestran congresos generales y de especialidades troncales (cirugía general, urología, vascular, etc.); los de subespecialidad (colorrectal, bariátrica, mínima invasión, pared abdominal...) aparecen solo si el usuario los activa en "Subespecialidades" (`profiles.congress_subspecialties`, función `congressVisible`). El coordinador puede marcar "Ver todos" para administrarlos.
+15. **Perfil**: editar datos, residencia (afecta recomendaciones), celular (solo lo ven sus compañeros de proyecto, para WhatsApp), frecuencia de seguimiento (Semanal o Diario), salir.
+16. **Estudio** (`/estudio`): métricas (tarjetas para hoy, temas del mes, fuentes), temas de este mes y planes. "Nuevo plan": título, periodo, compartir con un programa que administra, y el programa académico pegado o subido en PDF o Word; "Proponer temas" (acción `plan`) reparte temas y subtemas por mes; se revisa y se guarda.
+   1. Plan (`/estudio/plan/:id`): meses con sus temas (el actual resaltado), agregar temas (quien edita: titular o admin del programa) y "Examen del mes" (20 de opción múltiple y 3 abiertas de los temas del mes) para consolidar; lista de evaluaciones.
+   2. Tema (`/estudio/tema/:id`): pestañas Guía (acción `guide`: guía con puntos clave y perlas basada en sus fuentes y en guías internacionales y artículos recientes buscados en la web; se guarda en el tema y sus referencias en Referencias), Tarjetas (crear con IA o a mano; personales), Presentación (acción `slides`; visor con teclado, pantalla completa, notas y "Copiar esquema" para Google Slides), Práctica (cuestionario con opción múltiple y abiertas), Fuentes del tema y Referencias.
+   3. Repaso (`/estudio/repaso`): sesión SM 2, espacio muestra la respuesta y 1 a 4 califican; la tarjeta fallada vuelve al final; cada calificación se guarda en `study_reviews`.
+   4. Evaluación (`/estudio/evaluacion/:id`): opción múltiple calificada en el navegador con explicación; abiertas calificadas por la acción `grade` con retroalimentación y respuesta modelo; puntaje de 0 a 100 en `quiz_attempts` e historial de intentos.
+   5. Fuentes (`/estudio/fuentes`): subir PDF (libros completos), Word o texto; el texto se extrae en el navegador y se guarda en fragmentos buscables (`study_chunks`, búsqueda en español con `search_chunks`); los PDF escaneados de hasta 16 MB se transcriben con la acción `ocr`. Buscar en el texto, preguntar sobre un fragmento y crear tarjetas por rango de páginas.
+17. **Comunidad** (`/comunidad`): Programas (crear, darse de alta o solicitar, salir) y Personas (todos los registrados, en línea primero, con "Escribir" para quienes son contactos).
+   1. Programa (`/comunidad/:id`): integrantes con punto de conexión y última conexión, actividad de 30 días por tipo (para admins), movimientos recientes, solicitudes, nombrar admin, quitar, escribir, plan de estudio y documentos del programa, "Importar guardias o clases".
+   2. Mensajes (`/mensajes`): conversaciones directas en tiempo real con leído, solo entre contactos (`can_message`: comparten proyecto, grupo o programa, administran al otro, o el otro es coordinación).
+18. **Equipo** (coordinador): pestaña Personas (tabla con año, especialidad, género, edad y selector de rol) y pestaña Grupos y calendarios (crear grupos y elegir integrantes).
 
 ### Lógica de recomendación
 
@@ -139,6 +169,8 @@ Migraciones en `supabase/migrations/` (orden por nombre):
 5. `20261211000001_proyectos_propios_colores_documentos.sql`: `can_manage`, proyectos creados por cualquier usuario, colores, carpeta de Drive, `project_documents` y RPC `project_member_emails`.
 6. `20261212000001_expediente_y_pendientes_compartidos.sql`: `patients`, `clinical_notes`, pendientes asignados entre compañeros (`agenda_items.assigned_by`, `shares_team`, `teammates`) y tareas creadas por integrantes (`project_tasks.created_by`).
 7. `20261213000001_ruta_guiada_y_seguimiento.sql`: celulares (`profiles.phone`, `project_external_authors.phone`) y RPC `project_contacts`; ruta guiada en `projects` (`study_type`, `start_date`, `target_date`, `blocker`, `follow_up_weeks`, `question`) y en `project_tasks` (`phase`, `start_date`, `guide`); `project_nudges`, `submissions`, `ideas`, `congress_plans` y `ai_usage`.
+
+8. `20261216000001_estudio_comunidad_referencias.sql`: presencia (`profiles.last_seen_at`, `touch_presence`, `people_status`), `profiles.follow_frequency`, categoría `guardia`, `programs` y `program_members` (con inscripción desde el registro), `direct_messages` (Realtime), `shared_docs`, Estudio (`study_plans`, `study_topics`, `study_sources`, `study_chunks` con `search_chunks`, `flashcards`, `study_reviews`, `quizzes`, `quiz_attempts`, `presentations`), `refs` y `projects.ref_style`, y la bitácora `activity` alimentada por triggers.
 
 Las migraciones 5 en adelante se pueden ejecutar más de una vez sin error (`if not exists`, `drop ... if exists`). Mantener esa práctica.
 
@@ -167,7 +199,17 @@ Las migraciones 5 en adelante se pueden ejecutar más de una vez sin error (`if 
 | `submissions` | Envíos del proyecto: `kind` (`revista`, `congreso`), destino, congreso, estado, fechas, número de manuscrito, alternativas, formato, URL, notas, `history` (jsonb automático) |
 | `ideas` | Banco de ideas: titular, título, descripción, estado (`nueva`, `evaluando`, `convertida`, `descartada`), compartida, propuesta del asesor (jsonb), proyecto resultante |
 | `congress_plans` | Congresos con estrella por usuario y decisión (`por_decidir`, `si`, `no`) |
-| `ai_usage` | Bitácora de llamadas a Edge Functions para límite diario (`fn`) |
+| `ai_usage` | Bitácora de llamadas a Edge Functions para límite diario (`fn`; la función `ia` usa `ia:<acción>`) |
+| `programs`, `program_members` | Programas (nombre, especialidad, periodo, alta libre o con aprobación) e inscripciones (`admin` o `integrante`, `aceptado` o `solicitado`) |
+| `direct_messages` | Mensajes directos: remitente, destinatario, texto, `read_at` |
+| `shared_docs` | Archivos de Google personales o de un programa: título, URL https, tipo |
+| `study_plans`, `study_topics` | Planes de estudio (personales o compartidos con un programa) y temas por mes con subtemas (`parent_id`) y guía en markdown |
+| `study_sources`, `study_chunks` | Fuentes subidas y su texto en fragmentos con página e índice de búsqueda en español (`tsv`) |
+| `flashcards`, `study_reviews` | Tarjetas personales con estado SM 2 (`ease`, `interval_days`, `reps`, `lapses`, `due`) y bitácora de calificaciones |
+| `quizzes`, `quiz_attempts` | Evaluaciones (`practica`, `mensual`, `final`; preguntas en jsonb; compartidas por quien edita el plan) e intentos con respuestas, retroalimentación y puntaje |
+| `presentations` | Presentaciones por tema: diapositivas y fuentes citadas |
+| `refs` | Referencias bibliográficas personales, de proyecto o de tema: tipo, autores (jsonb), revista, año, volumen, número, páginas, DOI, PMID, URL |
+| `activity` | Actividad por usuario (tareas, registros, envíos, repasos agregados por día, evaluaciones, mensajes de proyecto); nunca notas clínicas |
 
 Columnas agregadas: `projects.phase` (enum de 9 fases), `project_members.role` y `author_order`, `profiles.congress_subspecialties`, `projects.color`, `projects.drive_folder_id`, `projects.drive_folder_url`, `project_tasks.color` (hexadecimal `#RRGGBB`; paleta `COLORS` en `catalog.ts`, sin rojo ni ámbar para no confundir con urgencia).
 
@@ -204,13 +246,26 @@ Funciones `security definer`: `is_coordinator()`, `can_manage(project)` (coordin
 | `ideas` | titular, compartidas o coordinador | titular crea y edita (`user_id` forzado); borrar titular o coordinador |
 | `congress_plans` | titular | titular |
 | `ai_usage` | titular | nadie desde el cliente; solo Edge Functions con service role |
+| `programs` | autenticados; anónimos solo los de alta libre (para el registro) | cualquiera crea (`created_by` forzado, queda como admin); editar o borrar admins del programa o coordinación |
+| `program_members` | propio, compañeros del mismo programa o admins | uno mismo se inscribe como integrante (`aceptado` si es libre, `solicitado` si no); el admin acepta, nombra admins y quita; cada quien puede salir |
+| `people_status()` RPC | id y última conexión solo de contactos (`can_message`) o de quienes administra (`manages_user`) | no aplica |
+| `agenda_items` (adición) | | además de compañeros, el admin de un programa puede asignar pendientes a sus integrantes |
+| `direct_messages` | remitente o destinatario | inserta solo a un contacto (`can_message`, remitente forzado); el destinatario solo marca `read_at`; borra el remitente |
+| `shared_docs` | titular o integrantes del programa | titular (forzado), URL solo https, programa solo si pertenece |
+| `study_plans`, `study_topics`, `study_sources`, `study_chunks` | titular o integrantes del programa con que se compartió (`can_read_plan`, `can_read_topic`, `can_read_source`) | titular del plan o admin del programa (`can_edit_plan`); fuentes y fragmentos su titular |
+| `search_chunks()` RPC | con permisos del invocador: solo fragmentos que puede leer | no aplica |
+| `flashcards` | solo titular | solo titular |
+| `study_reviews`, `quiz_attempts` | titular o quien lo administra en un programa (`manages_user`) | titular (forzado) |
+| `quizzes`, `presentations` | propias, o compartidas si puede leer el plan o tema | titular; compartir solo si `can_edit_plan` |
+| `refs` | titular, integrantes o quien administra el proyecto, o lectores del tema | lo mismo; quien edita el tema para referencias de tema |
+| `activity` | titular o quien lo administra en un programa | nadie desde el cliente; solo triggers |
 | `project_member_emails(p)` RPC | correos de integrantes aceptados, solo para integrantes o `can_manage` (para compartir la carpeta de Drive) | no aplica |
 
 El trigger `guard_member_update` impide que un integrante cambie su propio `role` o `author_order` y que quien administra acepte una invitación en nombre de otro.
 
 Los triggers permiten todo cuando `auth.uid()` es nulo (SQL Editor o service role), lo que hace posible promover al primer coordinador.
 
-Las políticas se probaron en Postgres 16 con un esquema `auth` simulado: escalamiento de rol, autoaceptación, lectura cruzada de registros y suplantación de autor quedan bloqueados. Las de la migración de diciembre 2026 también: agenda ajena, eventos de grupos ajenos, publicar para todos sin ser coordinador, mensajes y asesor de proyectos ajenos, residente cambiando su rol y mensajes del asesor insertados desde el cliente. Las de proyectos propios (33 casos): creador forzado y agregado como investigador principal, integrante sin permiso de editar proyecto, tareas, color ni equipo, creador sin poder aceptar invitaciones ajenas ni reasignar el proyecto, documentos y correos invisibles para invitados pendientes y ajenos, URL no https rechazada, y coordinador que crea sin volverse autor. Las del expediente y pendientes compartidos (27 casos): titular y autor forzados, paciente y notas invisibles para otros residentes y para coordinación, compartir solo con grupo propio, integrante del grupo sin poder borrar, descompartir ni editar notas ajenas, pendientes asignados solo a compañeros y sin poder alterar quién los asignó, tareas de integrantes editables solo por su autor o quien administra. Las de ruta guiada y seguimiento (31 casos): tipo de estudio, semanas de seguimiento y celular con formato inválido rechazados; contactos visibles para integrantes y quien administra y vacíos para invitados pendientes y ajenos; integrante sin poder cambiar guía, fase ni inicio de tareas ajenas pero sí marcarlas; recordatorios y envíos con autor forzado; historial de envíos que solo crece al cambiar de estado; envíos sin cambiar de autor ni URL no https; invitado pendiente sin ver envíos ni recordatorios; ideas privadas y planes de congresos invisibles para otros; `ai_usage` sin escritura desde el cliente.
+Las políticas se probaron en Postgres 16 con un esquema `auth` simulado: escalamiento de rol, autoaceptación, lectura cruzada de registros y suplantación de autor quedan bloqueados. Las de la migración de diciembre 2026 también: agenda ajena, eventos de grupos ajenos, publicar para todos sin ser coordinador, mensajes y asesor de proyectos ajenos, residente cambiando su rol y mensajes del asesor insertados desde el cliente. Las de proyectos propios (33 casos): creador forzado y agregado como investigador principal, integrante sin permiso de editar proyecto, tareas, color ni equipo, creador sin poder aceptar invitaciones ajenas ni reasignar el proyecto, documentos y correos invisibles para invitados pendientes y ajenos, URL no https rechazada, y coordinador que crea sin volverse autor. Las del expediente y pendientes compartidos (27 casos): titular y autor forzados, paciente y notas invisibles para otros residentes y para coordinación, compartir solo con grupo propio, integrante del grupo sin poder borrar, descompartir ni editar notas ajenas, pendientes asignados solo a compañeros y sin poder alterar quién los asignó, tareas de integrantes editables solo por su autor o quien administra. Las de ruta guiada y seguimiento (31 casos): tipo de estudio, semanas de seguimiento y celular con formato inválido rechazados; contactos visibles para integrantes y quien administra y vacíos para invitados pendientes y ajenos; integrante sin poder cambiar guía, fase ni inicio de tareas ajenas pero sí marcarlas; recordatorios y envíos con autor forzado; historial de envíos que solo crece al cambiar de estado; envíos sin cambiar de autor ni URL no https; invitado pendiente sin ver envíos ni recordatorios; ideas privadas y planes de congresos invisibles para otros; `ai_usage` sin escritura desde el cliente. Las de estudio, comunidad y referencias (34 casos): creador de programa como admin, autoinscripción como integrante, programa cerrado en solicitud, sin autopromoverse; `people_status` limitado a contactos; mensajes con remitente forzado, bloqueados a no contactos y permitidos a coordinación, destinatario que solo marca leído; admin que asigna guardias a integrantes y ajeno que no; plan, tema y fuente compartidos visibles para integrantes, `search_chunks` bloqueado a ajenos; no editores sin agregar temas ni compartir evaluaciones; evaluaciones privadas y tarjetas invisibles para el admin, que sí ve actividad e intentos; actividad de estudio agregada por día; `shared_docs` solo https y de su programa; `refs` por alcance; registro con `program_id` que inscribe, `program_id` inválido que no rompe el registro, y anónimo que solo ve programas abiertos.
 
 ### Agregar una migración
 
@@ -257,6 +312,12 @@ Lee el paciente y sus notas con el cliente del usuario (RLS), sustituye nombre e
 
 Usa la misma `ANTHROPIC_API_KEY`. Opcionales: `GUIDE_MODEL` (por omisión `claude-opus-5-5`) y `GUIDE_DAILY_LIMIT` (propuestas por usuario en 24 horas, por omisión 20, contadas en `ai_usage`). Desplegar con `supabase functions deploy guia --project-ref TU_REF` o pegando `index.ts` en una función nueva `guia`, con verificación de JWT activa. Recibe título, descripción, área y el catálogo de rutas; responde JSON validado por esquema (salida estructurada). Sin desplegarla, el asistente y el banco de ideas funcionan y solo falla "Pedir propuesta".
 
+### Estudio, referencias y roles (Edge Function `ia`)
+
+Usa la misma `ANTHROPIC_API_KEY`. Opcionales: `IA_MODEL` (por omisión `claude-opus-5-5`) y `IA_DAILY_LIMIT` (llamadas por usuario en 24 horas, por omisión 150, contadas en `ai_usage` como `ia:<acción>`). Desplegar con `supabase functions deploy ia --project-ref TU_REF` o pegando `index.ts` en una función nueva `ia`, con verificación de JWT activa. Redesplegar también `asesor` (contexto global, tema abierto y herramientas de agenda y tarjetas).
+
+Acciones (`{ action, ... }`, respuesta JSON validada por esquema): `plan` (temas por mes), `guide` y `slides` (con búsqueda web; devuelven también referencias y fuentes citadas), `cards`, `quiz`, `grade`, `refs_search` (búsqueda web), `ref_format` (busca las instrucciones para autores de la revista), `ref_parse`, `schedule` (PDF o texto de un rol con la lista de nombres) y `ocr` (PDF escaneado). Las acciones con búsqueda web entregan su resultado con una herramienta estricta (`entregar`), porque la salida estructurada no se combina con citas. Lee temas y fragmentos con el cliente del usuario (RLS). Las acciones con búsqueda pueden tardar uno o dos minutos; si el plan de Supabase corta antes, reducir `max_uses` o usar `IA_MODEL` más rápido. Los PDF se envían al modelo como documento (máximo 16 MB por archivo); los libros grandes se procesan por fragmentos de texto extraídos en el navegador.
+
 ### Google Drive (opcional)
 
 No es necesario: la pestaña Documentos funciona sin esto. Configurarlo solo automatiza la creación y el reparto de permisos (sin copiar y pegar enlaces).
@@ -289,4 +350,7 @@ npm run build                 # typecheck y build
 4. Revisar fechas de congresos marcados "Por confirmar" (ASMBS, ASCRS, EHS, IFSO 2027; AMCG, SMU y SMACVE 2027 aún sin fechas) y agregar fechas límite de envío cuando se publiquen.
 5. Permitir que el creador transfiera la administración del proyecto a otro integrante (hoy solo coordinación reasigna `created_by`).
 6. Exportar el plan del proyecto a calendario (ICS).
-7. Envío automático de recordatorios (WhatsApp Business API o correo) a partir de `computeFollowUp`; hoy se copian o se abren en WhatsApp a mano.
+7. Envío automático de recordatorios (WhatsApp Business API o correo) a partir de `computeFollowUp` y del resumen semanal; hoy todo es dentro de la plataforma (resumen semanal en Inicio) y los mensajes se copian o se abren en WhatsApp a mano.
+8. Notificaciones push del navegador para mensajes directos y el resumen del lunes.
+9. Editor de documentos propio en tiempo real; hoy la edición colaborativa es la de Google dentro del visor (algunos navegadores o cuentas bloquean el iframe y se usa "Abrir en Google").
+10. Estadísticas de estudio por programa (retención de tarjetas, promedio por examen mensual) y examen final anual.

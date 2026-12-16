@@ -15,7 +15,7 @@ export default function Advisor() {
   const [params, setParams] = useSearchParams()
   const view = (params.get('v') as View) || 'asesor'
   const [threads, setThreads] = useState<AdvisorThread[]>([])
-  const [active, setActive] = useState<string | null>(null)
+  const [active, setActive] = useState<string | null>(params.get('hilo'))
 
   async function load() {
     if (!profile) return
@@ -36,8 +36,8 @@ export default function Advisor() {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">Metodología, estadística y redacción</div>
-          <h1>Asesor de investigación</h1>
+          <div className="eyebrow">Asistente de investigación y estudio</div>
+          <h1>Conversaciones</h1>
         </div>
       </div>
 
@@ -59,9 +59,9 @@ export default function Advisor() {
                 <button className="icon-btn" onClick={(e) => { e.stopPropagation(); remove(t) }} aria-label="Eliminar"><Icon name="trash" size={15} /></button>
               </div>
             ))}
-            <p className="tiny muted" style={{ padding: '10px 12px' }}>Para discutir un proyecto con su equipo usa la pestaña Asesor dentro del proyecto.</p>
+            <p className="tiny muted" style={{ padding: '10px 12px' }}>Desde cualquier pantalla también puedes usar Preguntar. Para discutir un proyecto con su equipo usa la pestaña Asesor del proyecto.</p>
           </aside>
-          <AdvisorChat threadId={active} onThread={(id) => { setActive(id); load() }} />
+          <AdvisorChat threadId={active} page="Conversaciones" onThread={(id) => { setActive(id); load() }} />
         </div>
       )}
     </>

@@ -3,7 +3,7 @@ export type Gender = 'femenino' | 'masculino' | 'no_binario' | 'prefiero_no_deci
 export type ProjectStatus = 'abierto' | 'en_curso' | 'cerrado'
 export type MemberStatus = 'invitado' | 'solicitado' | 'aceptado' | 'rechazado'
 export type ProjectPhase = 'idea' | 'protocolo' | 'comite' | 'recoleccion' | 'analisis' | 'redaccion' | 'envio' | 'revision' | 'publicado'
-export type AgendaCategory = 'investigacion' | 'clase' | 'evolucion' | 'dia'
+export type AgendaCategory = 'investigacion' | 'clase' | 'evolucion' | 'dia' | 'guardia'
 export type EventKind = 'clase' | 'sesion' | 'guardia' | 'examen' | 'investigacion' | 'reunion' | 'otro'
 export type VariableType = 'texto' | 'numero' | 'entero' | 'fecha' | 'si_no' | 'opcion' | 'multiple'
 
@@ -20,6 +20,8 @@ export interface Profile {
   role: Role
   congress_subspecialties: number[]
   phone?: string | null
+  last_seen_at?: string | null
+  follow_frequency?: 'semanal' | 'diario'
   created_at: string
 }
 
@@ -57,6 +59,7 @@ export interface Project {
   blocker?: string | null
   follow_up_weeks?: number | null
   question?: string | null
+  ref_style?: string | null
   created_by: string | null
   created_at: string
 }
@@ -253,3 +256,152 @@ export interface Idea {
 export interface CongressPlan { user_id: string; congress_id: string; decision: 'por_decidir' | 'si' | 'no' }
 
 export interface Contact { user_id: string; full_name: string; phone: string | null; residency_year: number | null; role: Role }
+
+export interface Program {
+  id: string
+  name: string
+  description: string
+  specialty_id: number | null
+  start_date: string | null
+  end_date: string | null
+  open: boolean
+  created_by: string | null
+  created_at: string
+}
+
+export interface ProgramMember {
+  program_id: string
+  user_id: string
+  role: 'admin' | 'integrante'
+  status: 'aceptado' | 'solicitado'
+  joined_at: string
+}
+
+export interface DirectMessage {
+  id: string
+  sender_id: string
+  recipient_id: string
+  body: string
+  created_at: string
+  read_at: string | null
+}
+
+export interface Activity {
+  id: number
+  user_id: string
+  kind: 'tarea' | 'registro' | 'envio' | 'estudio' | 'evaluacion' | 'mensaje'
+  detail: string
+  n: number
+  project_id: string | null
+  created_at: string
+}
+
+export interface SharedDoc {
+  id: string
+  user_id: string
+  program_id: string | null
+  title: string
+  url: string
+  kind: 'carpeta' | 'documento' | 'hoja' | 'presentacion' | 'pdf' | 'enlace'
+  google_id: string | null
+  created_at: string
+}
+
+export interface StudyPlan {
+  id: string
+  user_id: string
+  program_id: string | null
+  title: string
+  description: string
+  start_date: string | null
+  end_date: string | null
+  source_text: string
+  created_at: string
+}
+
+export interface StudyTopic {
+  id: string
+  plan_id: string
+  parent_id: string | null
+  month: string | null
+  title: string
+  summary: string
+  guide: string
+  position: number
+}
+
+export interface StudySource {
+  id: string
+  user_id: string
+  plan_id: string | null
+  topic_id: string | null
+  title: string
+  kind: 'pdf' | 'docx' | 'texto' | 'web'
+  pages: number | null
+  chars: number | null
+  created_at: string
+}
+
+export interface Flashcard {
+  id: string
+  user_id: string
+  plan_id: string | null
+  topic_id: string | null
+  front: string
+  back: string
+  source: string
+  ease: number
+  interval_days: number
+  reps: number
+  lapses: number
+  due: string
+  suspended: boolean
+  created_at: string
+}
+
+export interface QuizQuestion {
+  type: 'mcq' | 'open'
+  topic: string
+  stem: string
+  options: string[]
+  answer_index: number
+  explanation: string
+  model_answer: string
+  rubric: string
+}
+
+export interface Quiz {
+  id: string
+  user_id: string
+  plan_id: string
+  topic_id: string | null
+  title: string
+  kind: 'practica' | 'mensual' | 'final'
+  month: string | null
+  shared: boolean
+  questions: QuizQuestion[]
+  created_at: string
+}
+
+export interface QuizAttempt {
+  id: string
+  quiz_id: string
+  user_id: string
+  answers: (number | string | null)[]
+  feedback: { score: number; feedback: string }[]
+  score: number | null
+  created_at: string
+}
+
+export interface Slide { title: string; bullets: string[]; notes: string }
+
+export interface Presentation {
+  id: string
+  user_id: string
+  topic_id: string
+  title: string
+  shared: boolean
+  slides: Slide[]
+  sources: { title: string; url: string }[]
+  created_at: string
+}

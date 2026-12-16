@@ -1,0 +1,361 @@
+// Edge Function "ia": funciones de estudio, referencias y lectura de documentos con Claude.
+//
+// Recibe { action, ... } con el JWT del usuario y responde JSON. Acciones:
+//   plan        programa anual (texto) a temas por mes con subtemas
+//   guide       guía de estudio de un tema con búsqueda de guías y artículos recientes
+//   cards       tarjetas de memoria (pregunta y respuesta) desde un tema o una fuente
+//   quiz        evaluación de opción múltiple y preguntas abiertas
+//   grade       retroalimentación de respuestas abiertas
+//   slides      presentación de un tema con notas y fuentes
+//   refs_search referencias clave y recientes de un tema (búsqueda web)
+//   ref_format  formatea referencias en el estilo de una revista (busca sus instrucciones)
+//   ref_parse   convierte referencias pegadas en texto a datos estructurados
+//   schedule    lee un PDF o texto de guardias o clases y devuelve fechas por persona
+//   ocr         transcribe un PDF escaneado sin capa de texto
+//
+// Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL y IA_DAILY_LIMIT (opcionales).
+
+import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+
+const MODEL = Deno.env.get('IA_MODEL') ?? 'claude-opus-5-5'
+const DAILY_LIMIT = Number(Deno.env.get('IA_DAILY_LIMIT') ?? '150')
+const MAX_PDF = 22_000_000 // caracteres base64 (unos 16 MB)
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+type Json = Record<string, unknown>
+type Schema = Record<string, unknown>
+
+function json(status: number, body: Json) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+}
+
+class UserError extends Error {}
+
+// Esquemas -------------------------------------------------------------------------
+
+const str = { type: 'string' }
+const strs = { type: 'array', items: str }
+const obj = (props: Record<string, unknown>): Schema => ({ type: 'object', additionalProperties: false, required: Object.keys(props), properties: props })
+
+const REF = obj({
+  kind: { type: 'string', enum: ['articulo', 'libro', 'capitulo', 'guia', 'web', 'tesis', 'otro'] },
+  title: str,
+  authors: { type: 'array', items: obj({ family: str, given: str }) },
+  container: str, container_abbr: str, year: str, volume: str, issue: str, pages: str,
+  doi: str, pmid: str, url: str, publisher: str,
+})
+
+const SCHEMAS: Record<string, Schema> = {
+  plan: obj({
+    topics: { type: 'array', items: obj({ month: str, title: str, summary: str, subtopics: { type: 'array', items: obj({ title: str, summary: str }) } }) },
+  }),
+  cards: obj({ cards: { type: 'array', items: obj({ front: str, back: str, source: str }) } }),
+  quiz: obj({
+    title: str,
+    questions: {
+      type: 'array',
+      items: obj({
+        type: { type: 'string', enum: ['mcq', 'open'] },
+        topic: str, stem: str, options: strs, answer_index: { type: 'integer' },
+        explanation: str, model_answer: str, rubric: str,
+      }),
+    },
+  }),
+  grade: obj({ items: { type: 'array', items: obj({ score: { type: 'number' }, feedback: str }) }, overall: str }),
+  ref_parse: obj({ refs: { type: 'array', items: REF } }),
+  schedule: obj({
+    entries: {
+      type: 'array',
+      items: obj({
+        person: str, date: str, start_time: str, end_time: str,
+        kind: { type: 'string', enum: ['guardia', 'clase', 'otro'] }, title: str, notes: str,
+      }),
+    },
+    notes: str,
+  }),
+  ocr: obj({ pages: { type: 'array', items: obj({ page: { type: 'integer' }, text: str }) } }),
+}
+
+const DELIVER: Record<string, Schema> = {
+  guide: obj({ guide: str, refs: { type: 'array', items: REF } }),
+  slides: obj({
+    title: str,
+    slides: { type: 'array', items: obj({ title: str, bullets: strs, notes: str }) },
+    refs: { type: 'array', items: REF },
+  }),
+  refs_search: obj({ refs: { type: 'array', items: obj({ ref: REF, why: str }) } }),
+  ref_format: obj({ style_name: str, rules: str, in_text: str, formatted: strs, source_url: str }),
+}
+
+// Instrucciones -------------------------------------------------------------------
+
+const BASE = `Eres el asistente académico de la plataforma Investigación ABC para residentes de cirugía del Centro Médico ABC en la Ciudad de México. Escribes en español de México, con precisión de especialista y sin relleno. No uses guiones largos ni cortos como separadores; usa listas numeradas en lugar de viñetas. Nunca inventes datos, autores, títulos, DOI ni cifras: si algo no está en las fuentes ni puedes verificarlo, dilo o déjalo vacío. Nunca incluyas nombres ni expedientes de pacientes.`
+
+const SYSTEM: Record<string, string> = {
+  plan: `${BASE}
+Conviertes un programa académico anual (temario de residencia o curso) en un plan de estudio mensual. Respeta el orden y los meses del programa si los indica; si no, distribuye los temas de forma equilibrada entre los meses disponibles, con temas troncales primero. Cada tema lleva un resumen de una o dos líneas con lo que se espera dominar y de 2 a 8 subtemas concretos. month va en formato AAAA-MM.`,
+  guide: `${BASE}
+Escribes guías de estudio para residentes de cirugía. Busca en la web las guías internacionales y artículos más recientes y relevantes del tema (WSES, SAGES, ERAS, ASCRS, EAES, Tokio, NCCN, ACS, ESMO, AGA y similares; revisiones en revistas quirúrgicas indexadas) y úsalos junto con los fragmentos de las fuentes del usuario.
+La guía en markdown lleva: objetivos de aprendizaje, conceptos clave por subtema, algoritmo de manejo (lista numerada), perlas y errores frecuentes, puntos que suelen preguntarse en el examen, y qué cambió en las guías recientes. Cita en el texto con [n] que corresponda al orden de refs. Usa tablas cuando comparen opciones. Al final entrega todo con la herramienta entregar.`,
+  cards: `${BASE}
+Creas tarjetas de memoria tipo Anki para repetición espaciada: una idea por tarjeta, pregunta precisa al frente y respuesta breve y completa atrás (máximo tres líneas, puede incluir cifras, criterios o clasificaciones). Prioriza lo que más se pregunta y lo que cambia decisiones clínicas. Evita preguntas de sí o no y tarjetas triviales. En source anota la fuente (título y página si la conoces).`,
+  quiz: `${BASE}
+Diseñas evaluaciones de nivel de residencia y examen de certificación (Consejo Mexicano de Cirugía General). Las de opción múltiple llevan un caso clínico breve cuando aplique, 4 o 5 opciones plausibles, una sola correcta (answer_index base 0) y explicación de por qué es correcta y por qué las otras no. Las abiertas llevan respuesta modelo y rúbrica con los elementos que deben mencionarse. En opciones de abiertas deja options vacío y answer_index en -1. Cubre los temas de forma proporcional.`,
+  grade: `${BASE}
+Calificas respuestas abiertas de residentes contra la respuesta modelo y la rúbrica. score va de 0 a 1. La retroalimentación dice qué estuvo bien, qué faltó o estuvo mal, y cómo completarlo, en dos a cuatro oraciones, con tono de profesor exigente y respetuoso. overall resume fortalezas y temas a repasar.`,
+  slides: `${BASE}
+Diseñas presentaciones de clase para residentes (sesión académica de 20 a 30 minutos, de 10 a 16 diapositivas). Busca guías y artículos recientes del tema y úsalos junto con las fuentes del usuario. Cada diapositiva tiene título y de 3 a 6 puntos concisos (no oraciones largas), y notas del presentador con lo que se debe decir y la referencia [n]. Incluye diapositiva de objetivos, casos o algoritmo, evidencia reciente, perlas y preguntas de repaso al final. Entrega con la herramienta entregar.`,
+  refs_search: `${BASE}
+Buscas en la web las referencias más importantes y recientes de un tema: guías internacionales vigentes, consensos, revisiones sistemáticas y artículos clave. Verifica cada referencia en una fuente (PubMed, sitio de la revista o de la sociedad). Prefiere publicaciones de los últimos cinco años salvo clásicos indispensables. Entre 5 y 12 referencias, con por qué leer cada una. Entrega con la herramienta entregar.`,
+  ref_format: `${BASE}
+Formateas referencias bibliográficas exactamente en el estilo que exige una revista. Busca en la web las instrucciones para autores de la revista indicada y determina su estilo (Vancouver/ICMJE, AMA, APA, Harvard u otro con sus variantes: número de autores antes de et al., abreviatura NLM de la revista, puntuación, DOI). Si no encuentras la revista, usa Vancouver (ICMJE) y dilo en rules. Formatea cada referencia en el mismo orden recibido, sin numerarla, sin inventar datos faltantes. in_text describe cómo se cita en el texto. source_url es la página de instrucciones que usaste (vacío si no la encontraste). Entrega con la herramienta entregar.`,
+  ref_parse: `${BASE}
+Conviertes referencias bibliográficas escritas en cualquier estilo a datos estructurados. Separa apellidos y nombres o iniciales de cada autor. Deja vacío lo que no aparezca. year con cuatro dígitos.`,
+  schedule: `${BASE}
+Lees roles de guardias, calendarios de clases o sesiones académicas de un servicio de cirugía. Extrae cada asignación como una entrada por persona y fecha: person con el nombre tal como aparece, date en AAAA-MM-DD (si el documento solo trae día, usa el mes y año indicados o los del documento), horario si aparece (HH:MM), kind guardia, clase u otro, title con el tema de la clase o el tipo de guardia (A, B, C, complementaria, etc.) y notes con sede, servicio o detalles. Si una fila asigna a varias personas, crea una entrada para cada una. En notes generales menciona dudas de lectura.`,
+  ocr: `${BASE}
+Transcribe fielmente el texto de cada página del documento, conservando títulos, listas y tablas en texto plano. No resumas ni corrijas.`,
+}
+
+// Llamadas al modelo -----------------------------------------------------------------
+
+type Content = Anthropic.ContentBlockParam[] | string
+
+async function structured(client: Anthropic, action: string, content: Content, maxTokens = 16000, effort: 'low' | 'medium' | 'high' = 'medium') {
+  const msg = await client.messages.stream({
+    model: MODEL,
+    max_tokens: maxTokens,
+    thinking: { type: 'adaptive' },
+    output_config: { effort, format: { type: 'json_schema', schema: SCHEMAS[action] } },
+    system: [{ type: 'text', text: SYSTEM[action], cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content }],
+  }).finalMessage()
+  if (msg.stop_reason === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
+  if (msg.stop_reason === 'max_tokens') throw new UserError('El resultado fue demasiado largo. Pide menos elementos o un fragmento más corto.')
+  const text = msg.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join('')
+  return JSON.parse(text) as Json
+}
+
+// Con búsqueda web no se puede usar salida estructurada (choca con las citas): el resultado llega por una herramienta estricta.
+async function withSearch(client: Anthropic, action: string, content: Content, maxUses = 6) {
+  const tools: Anthropic.ToolUnion[] = [
+    { type: 'web_search_20260318', name: 'web_search', max_uses: maxUses },
+    { name: 'entregar', description: 'Entrega el resultado final. Llámala una sola vez, al terminar.', input_schema: DELIVER[action] as Anthropic.Tool.InputSchema, strict: true },
+  ]
+  const messages: Anthropic.MessageParam[] = [{ role: 'user', content }]
+  const cited = new Map<string, string>()
+  for (let round = 0; round < 6; round++) {
+    const msg = await client.messages.stream({
+      model: MODEL,
+      max_tokens: 32000,
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'medium' },
+      system: [{ type: 'text', text: SYSTEM[action], cache_control: { type: 'ephemeral' } }],
+      messages,
+      tools,
+    }).finalMessage()
+    for (const b of msg.content) {
+      if (b.type === 'text' && b.citations) for (const c of b.citations) {
+        const cc = c as { url?: string; title?: string }
+        if (cc.url) cited.set(cc.url, cc.title ?? cc.url)
+      }
+    }
+    if (msg.stop_reason === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
+    const call = msg.content.find((b) => b.type === 'tool_use' && b.name === 'entregar') as Anthropic.ToolUseBlock | undefined
+    if (call) return { ...(call.input as Json), cited: [...cited].map(([url, title]) => ({ url, title })) }
+    messages.push({ role: 'assistant', content: msg.content as Anthropic.ContentBlockParam[] })
+    if (msg.stop_reason !== 'pause_turn') messages.push({ role: 'user', content: 'Entrega ahora el resultado con la herramienta entregar.' })
+  }
+  throw new UserError('No se obtuvo un resultado completo. Intenta de nuevo.')
+}
+
+// Contexto de estudio ---------------------------------------------------------------
+
+async function topicContext(db: SupabaseClient, topicId: string) {
+  const { data: t } = await db.from('study_topics').select('id,title,summary,guide,month,plan_id,parent_id').eq('id', topicId).maybeSingle()
+  if (!t) throw new UserError('Tema no encontrado')
+  const [{ data: plan }, { data: subs }] = await Promise.all([
+    db.from('study_plans').select('title').eq('id', t.plan_id).maybeSingle(),
+    db.from('study_topics').select('title,summary').eq('parent_id', t.id).order('position'),
+  ])
+  const query = [t.title, t.summary, ...(subs ?? []).map((s) => s.title)].join(' ')
+  const chunks = await searchChunks(db, query, t.plan_id, 10)
+  return {
+    topic: t,
+    text: [
+      `Programa: ${plan?.title ?? ''}`,
+      `Tema: ${t.title}${t.month ? ` (mes ${String(t.month).slice(0, 7)})` : ''}`,
+      t.summary ? `Resumen esperado: ${t.summary}` : '',
+      (subs ?? []).length ? `Subtemas: ${(subs ?? []).map((s) => s.title + (s.summary ? ` (${s.summary})` : '')).join('; ')}` : '',
+      t.guide ? `Guía de estudio existente (resumida):\n${String(t.guide).slice(0, 12000)}` : '',
+      chunks,
+    ].filter(Boolean).join('\n'),
+  }
+}
+
+async function searchChunks(db: SupabaseClient, q: string, plan: string | null, n: number) {
+  const { data } = await db.rpc('search_chunks', { q: q.slice(0, 2000), p_plan: plan, n })
+  const rows = (data ?? []) as { title: string; page: number | null; content: string }[]
+  if (!rows.length) return ''
+  return 'Fragmentos de las fuentes del usuario:\n' + rows.map((r, i) => `[F${i + 1}] ${r.title}${r.page ? `, p. ${r.page}` : ''}:\n${r.content}`).join('\n\n')
+}
+
+async function sourceText(db: SupabaseClient, sourceId: string, from?: number, to?: number) {
+  const { data: s } = await db.from('study_sources').select('title').eq('id', sourceId).maybeSingle()
+  if (!s) throw new UserError('Fuente no encontrada')
+  let q = db.from('study_chunks').select('page,content').eq('source_id', sourceId).order('idx').limit(60)
+  if (from) q = q.gte('page', from)
+  if (to) q = q.lte('page', to)
+  const { data } = await q
+  const text = (data ?? []).map((c) => `${c.page ? `[p. ${c.page}] ` : ''}${c.content}`).join('\n').slice(0, 120000)
+  if (!text) throw new UserError('Esa fuente no tiene texto en ese rango de páginas')
+  return `Fuente: ${s.title}\n${text}`
+}
+
+const clampInt = (v: unknown, min: number, max: number, d: number) => {
+  const n = Math.round(Number(v))
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d
+}
+const s = (v: unknown, max: number) => String(v ?? '').slice(0, max)
+
+// Servidor --------------------------------------------------------------------------
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (req.method !== 'POST') return json(405, { error: 'Método no permitido' })
+
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
+  if (!apiKey) return json(503, { error: 'Falta ANTHROPIC_API_KEY en los secrets de Supabase.' })
+
+  const auth = req.headers.get('Authorization') ?? ''
+  const url = Deno.env.get('SUPABASE_URL')!
+  const db = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } } })
+  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+  const { data: { user } } = await db.auth.getUser(auth.replace(/^Bearer\s+/i, ''))
+  if (!user) return json(401, { error: 'Sesión no válida' })
+
+  let body: Json
+  try { body = await req.json() } catch { return json(400, { error: 'Solicitud no válida' }) }
+  const action = String(body.action ?? '')
+  if (!SYSTEM[action]) return json(400, { error: 'Acción no válida' })
+
+  const since = new Date(Date.now() - 86400000).toISOString()
+  const { count } = await admin.from('ai_usage').select('*', { count: 'exact', head: true }).eq('user_id', user.id).like('fn', 'ia:%').gte('created_at', since)
+  if ((count ?? 0) >= DAILY_LIMIT) return json(429, { error: `Alcanzaste el límite de ${DAILY_LIMIT} solicitudes en 24 horas` })
+  await admin.from('ai_usage').insert({ user_id: user.id, fn: `ia:${action}` })
+
+  const client = new Anthropic({ apiKey })
+  const today = new Date().toISOString().slice(0, 10)
+
+  try {
+    switch (action) {
+      case 'plan': {
+        const text = s(body.text, 60000).trim()
+        if (text.length < 20) throw new UserError('Pega o sube el programa')
+        const prompt = [
+          `Programa: ${s(body.title, 200)}`,
+          `Periodo: ${s(body.start, 10) || 'sin definir'} al ${s(body.end, 10) || 'sin definir'} (hoy ${today})`,
+          '', 'Texto del programa:', text,
+        ].join('\n')
+        return json(200, await structured(client, 'plan', prompt, 32000))
+      }
+      case 'guide': {
+        const ctx = await topicContext(db, s(body.topic_id, 40))
+        return json(200, await withSearch(client, 'guide', `${ctx.text}\n\nEscribe la guía de estudio de este tema. Fecha de hoy ${today}.`))
+      }
+      case 'cards': {
+        const n = clampInt(body.n, 5, 60, 20)
+        let text = ''
+        if (body.source_id) text = await sourceText(db, s(body.source_id, 40), clampInt(body.from, 1, 100000, 0) || undefined, clampInt(body.to, 1, 100000, 0) || undefined)
+        else if (body.topic_id) text = (await topicContext(db, s(body.topic_id, 40))).text
+        else text = s(body.text, 60000)
+        if (text.trim().length < 40) throw new UserError('Falta material para crear tarjetas')
+        const focus = s(body.focus, 500)
+        return json(200, await structured(client, 'cards', `${text}\n\nCrea ${n} tarjetas.${focus ? ` Enfócate en: ${focus}` : ''}`, 24000))
+      }
+      case 'quiz': {
+        const ids = (Array.isArray(body.topic_ids) ? body.topic_ids : []).slice(0, 12).map((x) => s(x, 40))
+        if (!ids.length) throw new UserError('Elige al menos un tema')
+        const parts: string[] = []
+        for (const id of ids) parts.push((await topicContext(db, id)).text.slice(0, Math.floor(90000 / ids.length)))
+        const mcq = clampInt(body.n_mcq, 0, 60, 10)
+        const open = clampInt(body.n_open, 0, 15, 2)
+        if (!mcq && !open) throw new UserError('Indica cuántas preguntas')
+        const kind = s(body.kind, 20) === 'mensual' ? 'examen mensual de consolidación' : s(body.kind, 20) === 'final' ? 'examen final' : 'práctica'
+        return json(200, await structured(client, 'quiz', `${parts.join('\n\n')}\n\nCrea una ${kind} con ${mcq} preguntas de opción múltiple y ${open} preguntas abiertas.`, 32000))
+      }
+      case 'grade': {
+        const items = (Array.isArray(body.items) ? body.items : []).slice(0, 20) as Json[]
+        if (!items.length) throw new UserError('Sin respuestas que calificar')
+        const text = items.map((it, i) => `Pregunta ${i + 1}: ${s(it.stem, 3000)}\nRespuesta modelo: ${s(it.model_answer, 3000)}\nRúbrica: ${s(it.rubric, 2000)}\nRespuesta del residente: ${s(it.answer, 4000) || '(en blanco)'}`).join('\n\n')
+        return json(200, await structured(client, 'grade', `${text}\n\nCalifica cada respuesta en el mismo orden.`, 12000, 'low'))
+      }
+      case 'slides': {
+        const ctx = await topicContext(db, s(body.topic_id, 40))
+        const focus = s(body.focus, 500)
+        return json(200, await withSearch(client, 'slides', `${ctx.text}\n\nDiseña la presentación de este tema.${focus ? ` Enfoque solicitado: ${focus}` : ''} Fecha de hoy ${today}.`))
+      }
+      case 'refs_search': {
+        let text = s(body.query, 1000)
+        if (body.topic_id) text = (await topicContext(db, s(body.topic_id, 40))).text.slice(0, 6000) + (text ? `\nEnfoque: ${text}` : '')
+        if (text.trim().length < 3) throw new UserError('Escribe el tema')
+        return json(200, await withSearch(client, 'refs_search', `${text}\n\nBusca las referencias clave y recientes. Fecha de hoy ${today}.`, 8))
+      }
+      case 'ref_format': {
+        const refs = (Array.isArray(body.refs) ? body.refs : []).slice(0, 150)
+        const journal = s(body.journal, 200).trim()
+        if (!refs.length || !journal) throw new UserError('Faltan referencias o el nombre de la revista')
+        return json(200, await withSearch(client, 'ref_format', `Revista: ${journal}\n\nReferencias (JSON):\n${JSON.stringify(refs).slice(0, 150000)}`, 4))
+      }
+      case 'ref_parse': {
+        const text = s(body.text, 60000).trim()
+        if (text.length < 10) throw new UserError('Pega al menos una referencia')
+        return json(200, await structured(client, 'ref_parse', text, 24000, 'low'))
+      }
+      case 'schedule': {
+        const people = (Array.isArray(body.people) ? body.people : []).slice(0, 400).map((x) => s(x, 120))
+        const hint = [
+          `Fecha de hoy ${today}. ${body.month ? `Mes y año del documento si no lo indica: ${s(body.month, 7)}.` : ''}`,
+          s(body.hint, 500) ? `Indicaciones: ${s(body.hint, 500)}` : '',
+          people.length ? `Personas registradas en la plataforma (escribe person tal como aparece en el documento):\n${people.join('; ')}` : '',
+        ].filter(Boolean).join('\n')
+        const content: Anthropic.ContentBlockParam[] = []
+        const pdf = String(body.pdf ?? '')
+        if (pdf) {
+          if (pdf.length > MAX_PDF) throw new UserError('El PDF es demasiado grande (máximo 16 MB)')
+          content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } })
+        } else {
+          const text = s(body.text, 60000)
+          if (text.trim().length < 10) throw new UserError('Sube un PDF o pega el texto')
+          content.push({ type: 'text', text })
+        }
+        content.push({ type: 'text', text: hint + '\n\nExtrae todas las asignaciones.' })
+        return json(200, await structured(client, 'schedule', content, 32000))
+      }
+      case 'ocr': {
+        const pdf = String(body.pdf ?? '')
+        if (!pdf || pdf.length > MAX_PDF) throw new UserError('PDF vacío o demasiado grande (máximo 16 MB)')
+        return json(200, await structured(client, 'ocr', [
+          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } },
+          { type: 'text', text: 'Transcribe cada página.' },
+        ], 64000, 'low'))
+      }
+    }
+    return json(400, { error: 'Acción no válida' })
+  } catch (err) {
+    if (err instanceof UserError) return json(422, { error: err.message })
+    console.error(err)
+    let error = 'La IA no respondió. Intenta de nuevo.'
+    if (err instanceof Anthropic.RateLimitError) error = 'El servicio está saturado. Intenta en un minuto.'
+    else if (err instanceof Anthropic.AuthenticationError) error = 'La clave de Anthropic no es válida.'
+    else if (err instanceof Anthropic.BadRequestError) error = 'El documento o la solicitud no se pudo procesar (revisa tamaño y número de páginas).'
+    else if (err instanceof SyntaxError) error = 'La respuesta llegó incompleta. Intenta de nuevo.'
+    return json(502, { error })
+  }
+})

@@ -18,8 +18,9 @@ import DocumentsTab from '../components/project/DocumentsTab'
 import FollowTab from '../components/project/FollowTab'
 import SubmissionsTab from '../components/project/SubmissionsTab'
 import { studyType } from '../lib/roadmap'
+import RefManager from '../components/refs/RefManager'
 
-type Tab = 'plan' | 'seguimiento' | 'datos' | 'variables' | 'equipo' | 'envios' | 'documentos' | 'mensajes' | 'asesor'
+type Tab = 'plan' | 'seguimiento' | 'datos' | 'variables' | 'equipo' | 'envios' | 'referencias' | 'documentos' | 'mensajes' | 'asesor'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan' },
   { id: 'seguimiento', label: 'Seguimiento' },
@@ -27,6 +28,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'variables', label: 'Variables' },
   { id: 'equipo', label: 'Equipo y roles' },
   { id: 'envios', label: 'Envíos' },
+  { id: 'referencias', label: 'Referencias' },
   { id: 'documentos', label: 'Documentos' },
   { id: 'mensajes', label: 'Mensajes' },
   { id: 'asesor', label: 'Asesor' },
@@ -214,6 +216,11 @@ export default function ProjectDetail() {
             {tab === 'datos' && <DataTab project={project} variables={variables} manage={manage} />}
             {tab === 'variables' && <VariablesTab projectId={id} variables={variables} onChange={loadVariables} manage={manage} />}
             {tab === 'equipo' && <TeamTab project={project} manage={manage} />}
+            {tab === 'referencias' && (
+              <RefManager scope={{ project_id: project.id }} canEdit initialStyle={project.ref_style}
+                searchHint={project.title}
+                onStyle={manage ? (st) => { supabase.from('projects').update({ ref_style: st }).eq('id', project.id).then(() => setProject({ ...project, ref_style: st })) } : undefined} />
+            )}
             {tab === 'documentos' && <DocumentsTab project={project} manage={manage} onProject={setProject} />}
             {tab === 'mensajes' && <MessagesTab projectId={id} manage={manage} />}
             {tab === 'asesor' && <AdvisorTab projectId={id} />}

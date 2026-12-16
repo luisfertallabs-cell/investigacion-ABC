@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import AuthFrame from '../components/AuthFrame'
 import { Field } from '../components/ui'
@@ -15,7 +15,13 @@ export default function Register() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
+  const [programs, setPrograms] = useState<{ id: string; name: string; open: boolean }[]>([])
+  const [programId, setProgramId] = useState('')
   const set = (p: Partial<ProfileDraft>) => setDraft((d) => ({ ...d, ...p }))
+
+  useEffect(() => {
+    supabase.from('programs').select('id, name, open').eq('open', true).order('name').then(({ data }) => setPrograms(data ?? []))
+  }, [])
 
   const canNext = step === 0 ? /\S+@\S+\.\S+/.test(email) && password.length >= 8 : step === 1 ? personalValid(draft) : specialtyValid(draft)
 
@@ -29,7 +35,7 @@ export default function Register() {
       password,
       options: {
         emailRedirectTo: appUrl(),
-        data: { ...draft, full_name: draft.full_name.trim().replace(/\s+/g, ' ') },
+        data: { ...draft, full_name: draft.full_name.trim().replace(/\s+/g, ' '), ...(programId ? { program_id: programId } : {}) },
       },
     })
     setBusy(false)
@@ -63,7 +69,19 @@ export default function Register() {
           </div>
         )}
         {step === 1 && <PersonalStep key="s1" draft={draft} set={set} />}
-        {step === 2 && <SpecialtyStep key="s2" draft={draft} set={set} />}
+        {step === 2 && (
+          <>
+            <SpecialtyStep key="s2" draft={draft} set={set} />
+            {programs.length > 0 && (
+              <Field label="Programa" hint="Opcional; puedes darte de alta después en Comunidad">
+                <select className="select" value={programId} onChange={(e) => setProgramId(e.target.value)}>
+                  <option value="">Ninguno por ahora</option>
+                  {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </Field>
+            )}
+          </>
+        )}
         {error && <p className="error">{error}</p>}
         <div className="row">
           {step > 0 && <button type="button" className="btn ghost" onClick={() => setStep(step - 1)}>Atrás</button>}

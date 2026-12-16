@@ -68,6 +68,7 @@ export const AGENDA_CATEGORIES: { value: AgendaCategory; label: string; hint: st
   { value: 'clase', label: 'Clase', hint: 'Sesiones, temas, exámenes' },
   { value: 'evolucion', label: 'Notas de evolución', hint: 'Usa folio o cama, nunca nombre ni expediente' },
   { value: 'dia', label: 'Notas del día', hint: 'Pendientes generales' },
+  { value: 'guardia', label: 'Guardia', hint: 'Turno, servicio y sede' },
 ]
 
 export const EVENT_KINDS: { value: EventKind; label: string }[] = [
