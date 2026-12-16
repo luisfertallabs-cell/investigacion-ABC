@@ -110,6 +110,8 @@ export interface Task {
   start_date?: string | null
   guide?: string
   done_at: string | null
+  done_by?: string | null
+  created_at?: string
 }
 
 export interface RecordRow {
@@ -265,6 +267,7 @@ export interface Program {
   start_date: string | null
   end_date: string | null
   open: boolean
+  self_coordinator?: boolean
   created_by: string | null
   created_at: string
 }
@@ -275,6 +278,8 @@ export interface ProgramMember {
   role: 'admin' | 'integrante'
   status: 'aceptado' | 'solicitado'
   joined_at: string
+  designated_at?: string | null
+  designated_by?: string | null
 }
 
 export interface DirectMessage {
@@ -336,7 +341,7 @@ export interface StudySource {
   plan_id: string | null
   topic_id: string | null
   title: string
-  kind: 'pdf' | 'docx' | 'texto' | 'web'
+  kind: 'pdf' | 'docx' | 'pptx' | 'imagen' | 'texto' | 'web'
   pages: number | null
   chars: number | null
   created_at: string
@@ -368,6 +373,8 @@ export interface QuizQuestion {
   explanation: string
   model_answer: string
   rubric: string
+  /** Fuente que sustenta la respuesta (título y página, o guía y año). */
+  citation?: string
 }
 
 export interface Quiz {
@@ -388,7 +395,7 @@ export interface QuizAttempt {
   quiz_id: string
   user_id: string
   answers: (number | string | null)[]
-  feedback: { score: number; feedback: string }[]
+  feedback: { score: number; feedback: string; citation?: string }[]
   score: number | null
   created_at: string
 }

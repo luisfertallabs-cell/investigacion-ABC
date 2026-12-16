@@ -63,11 +63,11 @@ const SCHEMAS: Record<string, Schema> = {
       items: obj({
         type: { type: 'string', enum: ['mcq', 'open'] },
         topic: str, stem: str, options: strs, answer_index: { type: 'integer' },
-        explanation: str, model_answer: str, rubric: str,
+        explanation: str, model_answer: str, rubric: str, citation: str,
       }),
     },
   }),
-  grade: obj({ items: { type: 'array', items: obj({ score: { type: 'number' }, feedback: str }) }, overall: str }),
+  grade: obj({ items: { type: 'array', items: obj({ score: { type: 'number' }, feedback: str, citation: str }) }, overall: str }),
   ref_parse: obj({ refs: { type: 'array', items: REF } }),
   schedule: obj({
     entries: {
@@ -80,6 +80,10 @@ const SCHEMAS: Record<string, Schema> = {
     notes: str,
   }),
   ocr: obj({ pages: { type: 'array', items: obj({ page: { type: 'integer' }, text: str }) } }),
+  draft: obj({
+    blocks: { type: 'array', items: obj({ type: { type: 'string', enum: ['h2', 'h3', 'p', 'li', 'ol'] }, text: str }) },
+    note: str,
+  }),
 }
 
 const DELIVER: Record<string, Schema> = {
@@ -104,11 +108,13 @@ Conviertes un programa académico anual (temario de residencia o curso) en un pl
 Escribes guías de estudio para residentes de cirugía. Busca en la web las guías internacionales y artículos más recientes y relevantes del tema (WSES, SAGES, ERAS, ASCRS, EAES, Tokio, NCCN, ACS, ESMO, AGA y similares; revisiones en revistas quirúrgicas indexadas) y úsalos junto con los fragmentos de las fuentes del usuario.
 La guía en markdown lleva: objetivos de aprendizaje, conceptos clave por subtema, algoritmo de manejo (lista numerada), perlas y errores frecuentes, puntos que suelen preguntarse en el examen, y qué cambió en las guías recientes. Cita en el texto con [n] que corresponda al orden de refs. Usa tablas cuando comparen opciones. Al final entrega todo con la herramienta entregar.`,
   cards: `${BASE}
-Creas tarjetas de memoria tipo Anki para repetición espaciada: una idea por tarjeta, pregunta precisa al frente y respuesta breve y completa atrás (máximo tres líneas, puede incluir cifras, criterios o clasificaciones). Prioriza lo que más se pregunta y lo que cambia decisiones clínicas. Evita preguntas de sí o no y tarjetas triviales. En source anota la fuente (título y página si la conoces).`,
+Creas tarjetas de memoria tipo Anki para repetición espaciada: una idea por tarjeta, pregunta precisa al frente y respuesta breve y completa atrás (máximo tres líneas, puede incluir cifras, criterios o clasificaciones). Prioriza lo que más se pregunta y lo que cambia decisiones clínicas. Evita preguntas de sí o no y tarjetas triviales. En source anota la fuente de donde sale la tarjeta: título y página del fragmento [F] o la referencia del tema [R] (autor o sociedad, título breve y año). Nunca inventes páginas ni fuentes; si no la sabes, deja source vacío.`,
   quiz: `${BASE}
-Diseñas evaluaciones de nivel de residencia y examen de certificación (Consejo Mexicano de Cirugía General). Las de opción múltiple llevan un caso clínico breve cuando aplique, 4 o 5 opciones plausibles, una sola correcta (answer_index base 0) y explicación de por qué es correcta y por qué las otras no. Las abiertas llevan respuesta modelo y rúbrica con los elementos que deben mencionarse. En opciones de abiertas deja options vacío y answer_index en -1. Cubre los temas de forma proporcional.`,
+Diseñas evaluaciones de nivel de residencia y examen de certificación (Consejo Mexicano de Cirugía General). Las de opción múltiple llevan un caso clínico breve cuando aplique, 4 o 5 opciones plausibles, una sola correcta (answer_index base 0) y explicación de por qué es correcta y por qué las otras no. Las abiertas llevan respuesta modelo y rúbrica con los elementos que deben mencionarse. En opciones de abiertas deja options vacío y answer_index en -1. Cubre los temas de forma proporcional.
+Cada pregunta lleva en citation la fuente concreta que sustenta la respuesta correcta, tomada solo del material recibido: un fragmento de las fuentes del usuario ([F] con su título y página, por ejemplo "Sabiston, 21a ed., p. 1123") o una referencia del tema ([R] con autor o sociedad, título breve y año, por ejemplo "WSES Jerusalem guidelines, 2020"). La explicación menciona esa fuente. Nunca inventes una fuente, página o año; si el material no la trae, deja citation vacío.`,
   grade: `${BASE}
-Calificas respuestas abiertas de residentes contra la respuesta modelo y la rúbrica. score va de 0 a 1. La retroalimentación dice qué estuvo bien, qué faltó o estuvo mal, y cómo completarlo, en dos a cuatro oraciones, con tono de profesor exigente y respetuoso. overall resume fortalezas y temas a repasar.`,
+Calificas respuestas abiertas de residentes contra la respuesta modelo y la rúbrica. score va de 0 a 1. La retroalimentación dice qué estuvo bien, qué faltó o estuvo mal, y cómo completarlo, en dos a cuatro oraciones, con tono de profesor exigente y respetuoso. overall resume fortalezas y temas a repasar.
+En citation pon la fuente que respalda la corrección: usa la fuente indicada en la pregunta si existe; si no, una guía o texto de referencia ampliamente reconocido que conozcas con certeza (sociedad o autor, título breve y año). La retroalimentación menciona esa fuente. Nunca inventes páginas, años ni títulos; si no estás seguro, deja citation vacío.`,
   slides: `${BASE}
 Diseñas presentaciones de clase para residentes (sesión académica de 20 a 30 minutos, de 10 a 16 diapositivas). Busca guías y artículos recientes del tema y úsalos junto con las fuentes del usuario. Cada diapositiva tiene título y de 3 a 6 puntos concisos (no oraciones largas), y notas del presentador con lo que se debe decir y la referencia [n]. Incluye diapositiva de objetivos, casos o algoritmo, evidencia reciente, perlas y preguntas de repaso al final. Entrega con la herramienta entregar.`,
   refs_search: `${BASE}
@@ -119,8 +125,11 @@ Formateas referencias bibliográficas exactamente en el estilo que exige una rev
 Conviertes referencias bibliográficas escritas en cualquier estilo a datos estructurados. Separa apellidos y nombres o iniciales de cada autor. Deja vacío lo que no aparezca. year con cuatro dígitos.`,
   schedule: `${BASE}
 Lees roles de guardias, calendarios de clases o sesiones académicas de un servicio de cirugía. Extrae cada asignación como una entrada por persona y fecha: person con el nombre tal como aparece, date en AAAA-MM-DD (si el documento solo trae día, usa el mes y año indicados o los del documento), horario si aparece (HH:MM), kind guardia, clase u otro, title con el tema de la clase o el tipo de guardia (A, B, C, complementaria, etc.) y notes con sede, servicio o detalles. Si una fila asigna a varias personas, crea una entrada para cada una. En notes generales menciona dudas de lectura.`,
+  draft: `${BASE}
+Redactas borradores de secciones de artículos, protocolos, tesis y resúmenes de investigación quirúrgica con estilo académico formal, claro y conciso, siguiendo la guía EQUATOR del diseño (STROBE, CONSORT, PRISMA, CARE). Escribe solo lo que se pide (una sección, un párrafo, un resumen o el elemento indicado), en bloques: h2 y h3 para títulos, p para párrafos, li para viñetas y ol para elementos numerados.
+Citas: solo puedes citar las referencias de la lista recibida, escribiendo {{n}} justo después de la afirmación que sustenta, con n el número de la lista ({{2}}, o {{2}}{{5}} para varias). Nunca cites algo que no esté en la lista ni inventes autores, cifras, resultados o datos del estudio; donde haga falta un dato o una cita que no tienes escribe [pendiente]. No escribas la lista de referencias al final: la plataforma la arma. En note explica en una oración qué falta para completar la sección.`,
   ocr: `${BASE}
-Transcribe fielmente el texto de cada página del documento, conservando títulos, listas y tablas en texto plano. No resumas ni corrijas.`,
+Transcribe fielmente el texto de cada página del documento o de cada imagen (una página por imagen, en orden), conservando títulos, listas y tablas en texto plano. No resumas ni corrijas. Si una imagen muestra datos de un paciente (nombre, expediente), omítelos.`,
 }
 
 // Llamadas al modelo -----------------------------------------------------------------
@@ -185,7 +194,15 @@ async function topicContext(db: SupabaseClient, topicId: string) {
     db.from('study_topics').select('title,summary').eq('parent_id', t.id).order('position'),
   ])
   const query = [t.title, t.summary, ...(subs ?? []).map((s) => s.title)].join(' ')
-  const chunks = await searchChunks(db, query, t.plan_id, 10)
+  const [chunks, { data: refs }] = await Promise.all([
+    searchChunks(db, query, t.plan_id, 10),
+    db.from('refs').select('title,authors,container,year,kind').eq('topic_id', t.id).order('position').limit(30),
+  ])
+  const refList = (refs ?? []).map((r, i) => {
+    const first = Array.isArray(r.authors) ? (r.authors[0] as { family?: string } | undefined) : undefined
+    const a = first?.family ? `${first.family}${r.authors.length > 1 ? ' et al' : ''}` : ''
+    return `[R${i + 1}] ${[a, r.title, r.container, r.year].filter(Boolean).join('. ')}`
+  })
   return {
     topic: t,
     text: [
@@ -194,6 +211,7 @@ async function topicContext(db: SupabaseClient, topicId: string) {
       t.summary ? `Resumen esperado: ${t.summary}` : '',
       (subs ?? []).length ? `Subtemas: ${(subs ?? []).map((s) => s.title + (s.summary ? ` (${s.summary})` : '')).join('; ')}` : '',
       t.guide ? `Guía de estudio existente (resumida):\n${String(t.guide).slice(0, 12000)}` : '',
+      refList.length ? `Referencias del tema:\n${refList.join('\n')}` : '',
       chunks,
     ].filter(Boolean).join('\n'),
   }
@@ -293,7 +311,7 @@ Deno.serve(async (req) => {
       case 'grade': {
         const items = (Array.isArray(body.items) ? body.items : []).slice(0, 20) as Json[]
         if (!items.length) throw new UserError('Sin respuestas que calificar')
-        const text = items.map((it, i) => `Pregunta ${i + 1}: ${s(it.stem, 3000)}\nRespuesta modelo: ${s(it.model_answer, 3000)}\nRúbrica: ${s(it.rubric, 2000)}\nRespuesta del residente: ${s(it.answer, 4000) || '(en blanco)'}`).join('\n\n')
+        const text = items.map((it, i) => `Pregunta ${i + 1}: ${s(it.stem, 3000)}\nRespuesta modelo: ${s(it.model_answer, 3000)}\nRúbrica: ${s(it.rubric, 2000)}\nFuente de la pregunta: ${s(it.citation, 500) || '(sin fuente)'}\nRespuesta del residente: ${s(it.answer, 4000) || '(en blanco)'}`).join('\n\n')
         return json(200, await structured(client, 'grade', `${text}\n\nCalifica cada respuesta en el mismo orden.`, 12000, 'low'))
       }
       case 'slides': {
@@ -338,13 +356,46 @@ Deno.serve(async (req) => {
         content.push({ type: 'text', text: hint + '\n\nExtrae todas las asignaciones.' })
         return json(200, await structured(client, 'schedule', content, 32000))
       }
+      case 'draft': {
+        const instruction = s(body.instruction, 2000).trim()
+        if (instruction.length < 3) throw new UserError('Escribe qué quieres que redacte')
+        const parts: string[] = []
+        const pid = s(body.project_id, 40)
+        if (pid) {
+          const { data: p } = await db.from('projects').select('title, summary, design, question, study_type, area, target_n, phase').eq('id', pid).maybeSingle()
+          if (p) parts.push(`Proyecto: ${p.title}\nPregunta: ${p.question ?? ''}\nDiseño: ${p.design ?? ''} ${p.study_type ?? ''}\nÁrea: ${p.area ?? ''}\nMuestra meta: ${p.target_n ?? ''}\nFase: ${p.phase ?? ''}\nResumen: ${s(p.summary, 3000)}`)
+          const { data: vs } = await db.from('project_variables').select('label, type, unit').eq('project_id', pid).order('position').limit(80)
+          if (vs?.length) parts.push('Variables: ' + vs.map((v) => `${v.label} (${v.type}${v.unit ? `, ${v.unit}` : ''})`).join('; '))
+        }
+        const title = s(body.title, 200)
+        if (title) parts.push(`Documento: ${title}`)
+        const doc = s(body.doc_text, 30000).trim()
+        if (doc) parts.push(`Texto actual del documento (para mantener coherencia; no lo repitas):\n${doc}`)
+        const refs = (Array.isArray(body.refs) ? body.refs : []).slice(0, 150).map((r, i) => `${i + 1}. ${s(r, 600)}`)
+        parts.push(refs.length ? `Referencias disponibles:\n${refs.join('\n')}` : 'No hay referencias disponibles: no cites, marca [pendiente] donde haga falta una cita.')
+        return json(200, await structured(client, 'draft', `${parts.join('\n\n')}\n\nRedacta: ${instruction}`, 16000))
+      }
       case 'ocr': {
         const pdf = String(body.pdf ?? '')
-        if (!pdf || pdf.length > MAX_PDF) throw new UserError('PDF vacío o demasiado grande (máximo 16 MB)')
-        return json(200, await structured(client, 'ocr', [
-          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } },
-          { type: 'text', text: 'Transcribe cada página.' },
-        ], 64000, 'low'))
+        const images = (Array.isArray(body.images) ? body.images : []).slice(0, 20) as Json[]
+        const content: Anthropic.ContentBlockParam[] = []
+        if (pdf) {
+          if (pdf.length > MAX_PDF) throw new UserError('PDF demasiado grande (máximo 16 MB)')
+          content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } })
+        } else {
+          let total = 0
+          for (const im of images) {
+            const media = String(im.media_type ?? '')
+            const data = String(im.data ?? '')
+            if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(media) || !data) throw new UserError('Imagen no válida')
+            total += data.length
+            content.push({ type: 'image', source: { type: 'base64', media_type: media as 'image/jpeg', data } })
+          }
+          if (!images.length) throw new UserError('Sube un PDF o una imagen')
+          if (total > MAX_PDF) throw new UserError('Las imágenes pesan demasiado')
+        }
+        content.push({ type: 'text', text: 'Transcribe cada página.' })
+        return json(200, await structured(client, 'ocr', content, 64000, 'low'))
       }
     }
     return json(400, { error: 'Acción no válida' })

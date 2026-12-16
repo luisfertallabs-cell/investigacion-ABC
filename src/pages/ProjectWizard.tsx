@@ -20,7 +20,7 @@ export default function ProjectWizard() {
   const nav = useNavigate()
   const toast = useToast()
   const [params] = useSearchParams()
-  const { profile, specialties, specialtyName } = useAuth()
+  const { profile, specialties, specialtyName, isCoordinator } = useAuth()
   const people = useDirectory()
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -47,6 +47,7 @@ export default function ProjectWizard() {
   const [sameDept, setSameDept] = useState(true)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(true)
+  const [myRole, setMyRole] = useState<'primer' | 'coautor'>('primer')
 
   useEffect(() => {
     if (!profile) return
@@ -126,6 +127,9 @@ export default function ProjectWizard() {
     }).select().single()
     if (error || !data) { setBusy(false); return toast(error?.message ?? 'No se pudo crear') }
     const pid = (data as Project).id
+    if (myRole === 'coautor' && !isCoordinator) {
+      await supabase.from('project_members').update({ author_order: 2, role: 'Coautor' }).eq('project_id', pid).eq('user_id', profile.id)
+    }
     if (invite.length) {
       const r = await supabase.from('project_members').insert(invite.map((user_id) => ({ project_id: pid, user_id, status: 'invitado' })))
       if (r.error) toast(r.error.message)
@@ -259,7 +263,12 @@ export default function ProjectWizard() {
 
         {step === 3 && (
           <div className="step-panel" key="s3">
-            <p className="small muted">Invita a tus compañeros; las tareas se les asignan desde ahora y las ven al aceptar. Puedes invitar a más después.</p>
+            {!isCoordinator && (
+              <Field label="Tu papel en el trabajo" hint="El primer autor invita, acepta solicitudes, asigna autoría y sube pendientes. Como creador, también administras el proyecto aunque seas coautor." group>
+                <Segmented value={myRole} onChange={setMyRole} options={[{ value: 'primer', label: 'Primer autor' }, { value: 'coautor', label: 'Coautor' }]} />
+              </Field>
+            )}
+            <p className="small muted">Invita a tus compañeros: les llega la invitación en Avisos y al aceptar ven el proyecto y sus pendientes. Puedes invitar a más después.</p>
             <div className="row wrap" style={{ gap: 10 }}>
               <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Buscar por nombre" value={query} onChange={(e) => setQuery(e.target.value)} />
               {dept && <label className="check"><input type="checkbox" checked={sameDept} onChange={(e) => setSameDept(e.target.checked)} /><span>Solo {specialtyName(dept)}</span></label>}

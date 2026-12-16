@@ -9,8 +9,9 @@ import { useRoom, usePresence } from '../lib/presence'
 import { useDirectory } from '../lib/directory'
 import { fmtDate, initials } from '../lib/format'
 import type { DocumentKind, Project, ProjectDocument, SharedDoc } from '../lib/types'
-import { Empty, Field, Modal, Skeleton, useToast } from '../components/ui'
+import { Empty, Field, Modal, Segmented, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
+import DocsList from '../components/docs/DocsList'
 
 const NEW = [
   { kind: 'documento' as const, label: 'Documento', icon: 'doc', url: 'https://docs.google.com/document/create' },
@@ -35,6 +36,8 @@ export default function Documents() {
   const [filter, setFilter] = useState<'todo' | DocumentKind>('todo')
   const [adding, setAdding] = useState<{ kind: DocumentKind; title: string; url: string; target: string } | null>(null)
   const open = params.get('ver')
+  const [tab, setTab] = useState<'plataforma' | 'google'>(() => (localStorage.getItem('docs-tab') as 'google' | null) ?? 'plataforma')
+  const pickTab = (t: 'plataforma' | 'google') => { setTab(t); localStorage.setItem('docs-tab', t) }
 
   const myPrograms = programs.filter(isIn)
 
@@ -94,12 +97,14 @@ export default function Documents() {
         <div>
           <div className="eyebrow">Espacio de trabajo</div>
           <h1>Documentos</h1>
-          <p className="muted small" style={{ marginTop: 6 }}>Docs, Hojas y Presentaciones de Google de tus proyectos y programas. Se editan en tiempo real con tu cuenta de Google.</p>
+          <p className="muted small" style={{ marginTop: 6 }}>{tab === 'plataforma' ? 'Escribe aquí mismo con tu equipo, en tiempo real, con citas y bibliografía automáticas.' : 'Enlaces a archivos de Google de tus proyectos y programas.'}</p>
         </div>
-        <div className="row wrap">
+        <Segmented value={tab} options={[{ value: 'plataforma', label: 'En la plataforma' }, { value: 'google', label: 'Enlaces de Google' }]} onChange={pickTab} />
+      </div>
+      {tab === 'plataforma' ? <DocsList all projects={projects} /> : <>
+      <div className="row wrap" style={{ marginBottom: 14 }}>
           {NEW.map((n) => <button key={n.kind} className="btn ghost" onClick={() => startNew(n)}><Icon name={n.icon} />{n.label}</button>)}
           <button className="btn quiet" onClick={() => setAdding({ kind: 'enlace', title: '', url: '', target: '' })}><Icon name="link" />Enlace</button>
-        </div>
       </div>
       <div className="chips" style={{ marginBottom: 16 }}>
         {(['todo', 'documento', 'hoja', 'presentacion', 'carpeta', 'pdf', 'enlace'] as const).map((k) => (
@@ -125,6 +130,7 @@ export default function Documents() {
           ))}
         </div>
       )}
+      </>}
 
       {adding && (
         <Modal title={adding.kind === 'enlace' ? 'Agregar enlace' : `Nuevo ${KIND_LABEL[adding.kind].toLowerCase()}`} onClose={() => setAdding(null)}

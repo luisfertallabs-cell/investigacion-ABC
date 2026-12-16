@@ -7,6 +7,7 @@ import { useAssistant } from '../../lib/assistant'
 import type { StudyPlan, StudySource } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
+import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
 
 interface Hit { source_id: string; title: string; page: number | null; content: string; rank: number }
 
@@ -66,8 +67,8 @@ export default function Sources() {
 
       <label className={`dropzone${status ? ' busy' : ''}`}>
         <Icon name="upload" />
-        <span>{status || 'Sube PDF, Word o texto. Libros completos se leen en el navegador; los PDF escaneados se transcriben (hasta 16 MB).'}</span>
-        <input type="file" accept=".pdf,.docx,.txt,.md" multiple hidden disabled={!!status} onChange={(e) => upload(e.target.files)} />
+        <span>{status || `Sube ${ACCEPT_LABEL}. Libros completos se leen en el navegador; los PDF escaneados (hasta 16 MB) y las fotos se transcriben.`}</span>
+        <input type="file" accept={ACCEPT} multiple hidden disabled={!!status} onChange={(e) => upload(e.target.files)} />
       </label>
 
       <div className="row" style={{ margin: '20px 0 12px' }}>

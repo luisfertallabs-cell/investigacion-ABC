@@ -3,9 +3,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { ia } from '../../lib/ia'
-import { extractFile } from '../../lib/extract'
+import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
 import { isAdmin, usePrograms } from '../../lib/programs'
-import { monthKey, monthLabel, saveTopics, type PlanProposal } from '../../lib/study'
+import { monthKey, monthLabel, readDocument, saveTopics, type PlanProposal } from '../../lib/study'
 import { fmtDate, isoDate, today } from '../../lib/format'
 import type { StudyPlan, StudyTopic } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
@@ -130,14 +130,22 @@ function NewPlan({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('')
   const admin = (programs ?? []).filter((p) => isAdmin(p, isCoordinator))
 
-  const readFile = async (f: File) => {
-    setBusy('Leyendo el archivo'); setError('')
-    try {
-      const x = await extractFile(f)
-      const t = x.pages.map((p) => p.text).join('\n\n').slice(0, 60000)
-      if (t.trim().length < 40) setError('No se encontró texto. Si es un PDF escaneado, pega el temario como texto.')
-      else { setText(t); if (!title) setTitle(f.name.replace(/\.[^.]+$/, '')) }
-    } catch { setError('No se pudo leer el archivo') }
+  const readFiles = async (files: File[]) => {
+    setError('')
+    const parts: string[] = []
+    for (const f of files) {
+      try {
+        const x = await readDocument(f, setBusy)
+        const t = x.pages.map((p) => p.text).join('\n\n').trim()
+        if (t.length < 40) setError(`No se encontró texto en ${f.name}`)
+        else parts.push(t)
+      } catch (e) { setError(e instanceof Error ? e.message : `No se pudo leer ${f.name}`) }
+    }
+    if (parts.length) {
+      setText((prev) => [prev.trim(), ...parts].filter(Boolean).join('\n\n').slice(0, 60000))
+      if (!title) setTitle(files[0].name.replace(/\.[^.]+$/, ''))
+      setProposal(null)
+    }
     setBusy('')
   }
 
@@ -182,11 +190,11 @@ function NewPlan({ onClose }: { onClose: () => void }) {
             </select>
           </Field>
         )}
-        <Field label="Programa académico" hint="Pega el temario del año o sube el PDF o Word; se usa para proponer temas por mes" full>
+        <Field label="Programa académico" hint={`Pega el temario del año o sube ${ACCEPT_LABEL}; se usa para proponer temas por mes`} full>
           <textarea className="textarea" rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder="Marzo: abdomen agudo, apendicitis, colecistitis..." />
         </Field>
         <div className="full row wrap">
-          <label className="btn ghost sm"><Icon name="up" />Subir PDF o Word<input type="file" accept=".pdf,.docx,.txt,.md" hidden onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} /></label>
+          <label className="btn ghost sm"><Icon name="up" />Subir archivos<input type="file" accept={ACCEPT} multiple hidden disabled={!!busy} onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; if (fs.length) readFiles(fs) }} /></label>
           {busy && <span className="small muted thinking">{busy}</span>}
         </div>
         {error && <p className="error full">{error}</p>}

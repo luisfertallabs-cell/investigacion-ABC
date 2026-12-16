@@ -31,9 +31,12 @@ export default function ProjectEditor() {
   useEffect(() => {
     allCongresses().then((cs) => setCongresses(cs.filter((c) => (daysUntil(c.end_date ?? c.start_date) ?? 0) >= 0 || c.id === form.congress_id)))
     if (id) {
-      supabase.from('projects').select('*').eq('id', id).single().then(({ data }) => {
+      Promise.all([
+        supabase.from('projects').select('*').eq('id', id).single(),
+        supabase.from('project_members').select('status,author_order').eq('project_id', id).eq('user_id', profile?.id ?? '').maybeSingle(),
+      ]).then(([{ data }, { data: m }]) => {
         const p = data as Project
-        if (p && !canManage(p, profile?.id, isCoordinator)) { nav(`/proyectos/${id}`, { replace: true }); return }
+        if (p && !canManage(p, profile?.id, isCoordinator, m as { status: string; author_order: number | null } | null)) { nav(`/proyectos/${id}`, { replace: true }); return }
         if (p) set({
           title: p.title, summary: p.summary, design: p.design ?? '', specialty_id: p.specialty_id ? String(p.specialty_id) : '',
           congress_id: p.congress_id ?? '', target_n: p.target_n ? String(p.target_n) : '', status: p.status, phase: p.phase ?? 'idea', color: p.color,
