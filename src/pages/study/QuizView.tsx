@@ -38,17 +38,17 @@ export default function QuizView() {
     if (blank && !confirm(`Quedan ${blank} preguntas sin responder. ¿Calificar de todos modos?`)) return
     setBusy(true)
     const feedback = qs.map((q, i) => q.type === 'mcq'
-      ? { score: answers[i] === q.answer_index ? 1 : 0, feedback: q.explanation }
-      : { score: 0, feedback: '' })
+      ? { score: answers[i] === q.answer_index ? 1 : 0, feedback: q.explanation, citation: q.citation ?? '' }
+      : { score: 0, feedback: '', citation: q.citation ?? '' })
     const open = qs.map((q, i) => ({ q, i })).filter((x) => x.q.type === 'open')
     let overall = ''
     if (open.length) {
-      const r = await ia<{ items: { score: number; feedback: string }[]; overall: string }>('grade', {
-        items: open.map(({ q, i }) => ({ stem: q.stem, model_answer: q.model_answer, rubric: q.rubric, answer: String(answers[i] ?? '') })),
+      const r = await ia<{ items: { score: number; feedback: string; citation: string }[]; overall: string }>('grade', {
+        items: open.map(({ q, i }) => ({ stem: q.stem, model_answer: q.model_answer, rubric: q.rubric, citation: q.citation ?? '', answer: String(answers[i] ?? '') })),
       })
       if (r.error !== undefined) toast(`Las abiertas no se calificaron: ${r.error}`)
       else {
-        open.forEach(({ i }, k) => { feedback[i] = { score: Math.max(0, Math.min(1, r.data.items[k]?.score ?? 0)), feedback: r.data.items[k]?.feedback ?? '' } })
+        open.forEach(({ i, q }, k) => { feedback[i] = { score: Math.max(0, Math.min(1, r.data.items[k]?.score ?? 0)), feedback: r.data.items[k]?.feedback ?? '', citation: r.data.items[k]?.citation || q.citation || '' } })
         overall = r.data.overall
       }
     }
@@ -113,6 +113,7 @@ export default function QuizView() {
                 <div className="feedback">
                   {q.type === 'open' && <div className="tiny strong">{Math.round(fb.score * 100)} de 100</div>}
                   {fb.feedback && <p className="small">{fb.feedback}</p>}
+                  {(fb.citation || q.citation) && <p className="tiny cite"><span className="strong">Fuente:</span> {fb.citation || q.citation}</p>}
                   {q.type === 'open' && q.model_answer && <details className="small"><summary>Respuesta modelo</summary><p>{q.model_answer}</p></details>}
                 </div>
               )}

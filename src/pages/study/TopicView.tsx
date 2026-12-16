@@ -10,6 +10,7 @@ import type { Flashcard, Presentation, Quiz, QuizQuestion, Slide, StudySource, S
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
 import { Icon } from '../../components/Icon'
+import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
 import SlideDeck, { outline } from '../../components/study/SlideDeck'
 import RefManager from '../../components/refs/RefManager'
 
@@ -316,8 +317,8 @@ function SourcesTab({ topic }: { topic: StudyTopic }) {
     <div className="stack" style={{ gap: 14 }}>
       <label className={`dropzone${status ? ' busy' : ''}`}>
         <Icon name="upload" />
-        <span>{status || 'Sube PDF, Word o texto del tema (libros, guías, artículos)'}</span>
-        <input type="file" accept=".pdf,.docx,.txt,.md" multiple hidden disabled={!!status} onChange={(e) => upload(e.target.files)} />
+        <span>{status || `Sube libros, guías o artículos del tema: ${ACCEPT_LABEL}`}</span>
+        <input type="file" accept={ACCEPT} multiple hidden disabled={!!status} onChange={(e) => upload(e.target.files)} />
       </label>
       {!list ? <Skeleton n={2} h={44} /> : !list.length ? <p className="small muted">Sin fuentes propias del tema. El plan puede tener fuentes generales en Fuentes.</p> : (
         <div className="list">

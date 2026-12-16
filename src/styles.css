@@ -891,6 +891,7 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); }
 .option.right .letter { background: var(--ok); color: #fff; }
 .option.wrong { border-color: #ddb0ad; background: var(--late-soft); }
 .feedback { margin-top: 12px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--bg); display: flex; flex-direction: column; gap: 6px; animation: fade 0.45s var(--ease); }
+.feedback .cite { padding-left: 10px; border-left: 2px solid var(--accent); color: var(--ink-2); }
 .feedback summary { cursor: pointer; color: var(--brand); }
 .score-band { display: flex; align-items: center; gap: 22px; padding: 20px 24px; margin-bottom: 22px; background: var(--rail); color: #f3f0e8; border-radius: var(--radius); animation: rise 0.5s var(--ease) both; }
 .score { font-family: var(--serif); font-size: 46px; line-height: 1; }

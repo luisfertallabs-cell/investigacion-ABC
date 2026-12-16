@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { chunk, extractFile, looksScanned, type Extracted } from './extract'
+import { chunk, extractFile, isImage, looksScanned, type Extracted } from './extract'
 import { fileToBase64, ia } from './ia'
 import { fromAI, toRow } from './refs'
 import type { StudyTopic } from './types'
@@ -12,21 +12,60 @@ export const monthLabel = (m: string | null) => {
 }
 export const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
 
+/** Reduce una foto a 1568 px por lado (lo que el modelo aprovecha) y la pasa a JPEG en base64. */
+function imageToJpeg(file: File): Promise<{ media_type: string; data: string }> {
+  return new Promise((resolve, reject) => {
+    const src = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      const scale = Math.min(1, 1568 / Math.max(img.width, img.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(img.width * scale)
+      canvas.height = Math.round(img.height * scale)
+      canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+      URL.revokeObjectURL(src)
+      resolve({ media_type: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.85).split(',')[1] })
+    }
+    img.onerror = () => { URL.revokeObjectURL(src); reject(new Error(`No se pudo abrir la imagen ${file.name}. Envíala como JPG o PNG.`)) }
+    img.src = src
+  })
+}
+
+type OcrPages = { pages: { page: number; text: string }[] }
+
+/**
+ * Lee cualquier archivo que la plataforma acepta y devuelve su texto por página.
+ * PDF con texto, Word, PowerPoint, HTML y texto se leen en el navegador; los PDF
+ * escaneados (hasta 16 MB) y las fotos se transcriben con la acción ocr.
+ */
+export async function readDocument(file: File, onStatus: (text: string) => void = () => {}): Promise<Extracted> {
+  if (isImage(file)) {
+    onStatus(`Transcribiendo la imagen ${file.name}`)
+    const img = await imageToJpeg(file)
+    const r = await ia<OcrPages>('ocr', { images: [img] })
+    if (r.error !== undefined) throw new Error(r.error)
+    const text = r.data.pages.map((p) => p.text).join('\n\n')
+    return { pages: [{ page: null, text }], chars: text.length, pageCount: null, kind: 'imagen' }
+  }
+  onStatus('Leyendo el archivo')
+  let x: Extracted = await extractFile(file, (d, t) => onStatus(`Leyendo página ${d} de ${t}`))
+  if (looksScanned(x)) {
+    if (file.size > 16_000_000) throw new Error('El PDF parece escaneado y pesa más de 16 MB. Divídelo en partes o súbelo como fotos.')
+    onStatus('El PDF no tiene texto; transcribiendo con IA (puede tardar un par de minutos)')
+    const r = await ia<OcrPages>('ocr', { pdf: await fileToBase64(file) })
+    if (r.error !== undefined) throw new Error(r.error)
+    x = { ...x, pages: r.data.pages.map((p) => ({ page: p.page, text: p.text })), chars: r.data.pages.reduce((a, p) => a + p.text.length, 0) }
+  }
+  return x
+}
+
 /** Extrae el texto de un archivo y lo guarda como fuente con fragmentos buscables. */
 export async function uploadSource(
   file: File,
   opts: { title?: string; plan_id?: string | null; topic_id?: string | null },
   onStatus: (text: string) => void,
 ) {
-  onStatus('Leyendo el archivo')
-  let x: Extracted = await extractFile(file, (d, t) => onStatus(`Leyendo página ${d} de ${t}`))
-  if (looksScanned(x)) {
-    if (file.size > 16_000_000) throw new Error('El PDF parece escaneado y pesa más de 16 MB. Sube una versión con texto o divídelo.')
-    onStatus('El PDF no tiene texto; transcribiendo con IA')
-    const r = await ia<{ pages: { page: number; text: string }[] }>('ocr', { pdf: await fileToBase64(file) })
-    if (r.error !== undefined) throw new Error(r.error)
-    x = { ...x, pages: r.data.pages.map((p) => ({ page: p.page, text: p.text })), chars: r.data.pages.reduce((a, p) => a + p.text.length, 0) }
-  }
+  const x = await readDocument(file, onStatus)
   const parts = chunk(x.pages)
   if (!parts.length) throw new Error('No se encontró texto en el archivo')
   const { data: src, error } = await supabase.from('study_sources').insert({

@@ -336,7 +336,7 @@ export interface StudySource {
   plan_id: string | null
   topic_id: string | null
   title: string
-  kind: 'pdf' | 'docx' | 'texto' | 'web'
+  kind: 'pdf' | 'docx' | 'pptx' | 'imagen' | 'texto' | 'web'
   pages: number | null
   chars: number | null
   created_at: string
@@ -368,6 +368,8 @@ export interface QuizQuestion {
   explanation: string
   model_answer: string
   rubric: string
+  /** Fuente que sustenta la respuesta (título y página, o guía y año). */
+  citation?: string
 }
 
 export interface Quiz {
@@ -388,7 +390,7 @@ export interface QuizAttempt {
   quiz_id: string
   user_id: string
   answers: (number | string | null)[]
-  feedback: { score: number; feedback: string }[]
+  feedback: { score: number; feedback: string; citation?: string }[]
   score: number | null
   created_at: string
 }
