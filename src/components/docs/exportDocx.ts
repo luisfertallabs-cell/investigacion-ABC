@@ -105,7 +105,7 @@ export async function exportDocx(doc: PMNode, title: string) {
   doc.forEach((n) => walk(n))
 
   const file = new Document({
-    creator: 'Investigación ABC',
+    creator: 'Sara',
     title,
     styles: {
       default: { document: { run: { font: 'Times New Roman', size: 24 } } },
