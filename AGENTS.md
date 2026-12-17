@@ -285,18 +285,21 @@ Las políticas se probaron en Postgres 16 con un esquema `auth` simulado: escala
 
 ### Agregar una migración
 
-Crear `supabase/migrations/AAAAMMDDHHMMSS_descripcion.sql`, con RLS para toda tabla nueva, y ejecutarlo en el SQL Editor de Supabase. Las migraciones se aplican a mano y en orden; no hay workflow ni secrets para la base de datos.
+Crear `supabase/migrations/AAAAMMDDHHMMSS_descripcion.sql`, con RLS para toda tabla nueva. Se aplica pegándolo en el SQL Editor de Supabase o corriendo a mano el workflow `supabase.yml` con la casilla **migraciones** (requiere el secret `SUPABASE_DB_URL`; la primera vez, `ya_aplicadas_hasta` marca como aplicadas las que se corrieron a mano).
 
 ## 7. Despliegue
 
 ### Secrets de GitHub Actions (Settings, Secrets and variables, Actions, Repository secrets)
 
-Se necesitan dos; el tercero es opcional:
+Para el sitio se necesitan `SUPABASE_URL` y `SUPABASE_ANON_KEY`; para la IA, además `ANTHROPIC_API_KEY` y `SUPABASE_ACCESS_TOKEN`:
 
 | Secret | Uso |
 | --- | --- |
 | `SUPABASE_URL` | Build del frontend (`VITE_SUPABASE_URL`) |
 | `SUPABASE_ANON_KEY` | Build del frontend (`VITE_SUPABASE_ANON_KEY`); es pública por diseño, la protección es RLS |
+| `ANTHROPIC_API_KEY` | Workflow `supabase.yml`: se guarda como secret de las Edge Functions en Supabase. Nunca llega al navegador |
+| `SUPABASE_ACCESS_TOKEN` | Workflow `supabase.yml`: token personal (supabase.com/dashboard/account/tokens) para que la CLI despliegue funciones y secrets. El project ref sale de `SUPABASE_URL` |
+| `SUPABASE_DB_URL` | Opcional, solo para aplicar migraciones desde `supabase.yml`: cadena del Session pooler (los runners de GitHub no tienen IPv6 para la conexión directa) |
 | `GOOGLE_CLIENT_ID` | Opcional, solo para automatizar Drive. Build del frontend (`VITE_GOOGLE_CLIENT_ID`); Client ID de OAuth para Google Drive. Es público por diseño; no existe client secret en este flujo |
 
 Nunca usar la `service_role` key en el frontend.
@@ -307,11 +310,13 @@ Nunca usar la `service_role` key en el frontend.
 
 Si faltan los secrets, el sitio muestra la pantalla `Setup` y escribe una advertencia en consola sin hacer peticiones. Si los secrets existen pero las migraciones no, muestra "Base de datos pendiente" y también advierte en consola (`warnSetup` en `src/lib/supabase.ts`).
 
+`supabase.yml` (Desplegar IA en Supabase): en push a `main` que toque `supabase/functions/**` o manual. Comprueba la clave contra la API de Anthropic, la guarda con `supabase secrets set` junto con las variables opcionales del repositorio (`ADVISOR_MODEL`, `ADVISOR_DAILY_LIMIT`, `NOTES_*`, `GUIDE_*`, `IA_*`, pestaña Variables), despliega las cuatro funciones con `supabase functions deploy --use-api` (CLI fijada en `supabase@3.6.0`, que usa `--remote=<ref>`; verificación de JWT activa) y comprueba que ninguna responde 404. Si se cambia de versión mayor de la CLI, revisar los flags.
+
 No agregar el workflow de ejemplo de Jekyll que GitHub sugiere al activar Pages: publica el código fuente sin compilar (error 404 en `main.tsx`) y compite con `deploy.yml`.
 
 ### Asesor (Edge Function)
 
-El asesor necesita desplegar `supabase/functions/asesor` y una clave de Anthropic. Sin ellos la app funciona y la pantalla Asesor muestra un aviso.
+El asesor necesita desplegar `supabase/functions/asesor` y una clave de Anthropic. Sin ellos la app funciona y la pantalla Asesor muestra un aviso. Lo normal es hacerlo con el workflow `supabase.yml` (despliega las cuatro funciones y la clave); lo siguiente es la alternativa manual.
 
 1. Supabase, Edge Functions, Secrets: crear `ANTHROPIC_API_KEY` (console.anthropic.com). Opcionales: `ADVISOR_MODEL` (por omisión `claude-opus-5-5`) y `ADVISOR_DAILY_LIMIT` (mensajes por usuario en 24 horas, por omisión 60).
 2. Desplegar: `supabase functions deploy asesor --project-ref TU_REF` con la CLI de Supabase, o crear la función `asesor` en el editor de Edge Functions del dashboard y pegar `index.ts`. Dejar activa la verificación de JWT.
