@@ -12,8 +12,7 @@ Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 4. En GitHub, Settings, Secrets and variables, Actions, Repository secrets, crear `SUPABASE_URL` y `SUPABASE_ANON_KEY` (Supabase, Project Settings, API).
 5. En GitHub, Settings, Pages, Source: **GitHub Actions**.
 6. Hacer push a `main`.
-7. Opcional, para el asesor: en Supabase, Edge Functions, Secrets, crear `ANTHROPIC_API_KEY` y desplegar `supabase/functions/asesor` (ver AGENTS.md, sección Asesor).
-   Para las notas clínicas, desplegar también `supabase/functions/notas` (misma clave), para la propuesta de ideas `supabase/functions/guia` y para Estudio, referencias e importación de guardias `supabase/functions/ia` (misma clave).
+7. Inteligencia artificial (asesor, asistente, redacción de documentos, notas clínicas, propuestas de ideas, Estudio y referencias): ver la sección siguiente.
 8. Opcional: las carpetas y documentos de Google funcionan sin configurar nada. Solo si se quiere automatizar Drive, crear un Client ID de OAuth y guardarlo como secret `GOOGLE_CLIENT_ID` (ver AGENTS.md, sección Google Drive).
 9. Registrarse en el sitio y promover al primer coordinador en el SQL Editor:
 
@@ -21,6 +20,33 @@ Contexto completo para agentes y desarrolladores en [AGENTS.md](AGENTS.md).
 update public.profiles set role = 'coordinador'
 where id = (select id from auth.users where email = 'correo@ejemplo.com');
 ```
+
+## Inteligencia artificial con tu clave de Anthropic
+
+Todas las funciones de IA corren en cuatro Edge Functions de Supabase (`asesor`, `notas`, `guia`, `ia`). El workflow **Desplegar IA en Supabase** (`.github/workflows/supabase.yml`) toma la clave que guardas en GitHub, la pasa a Supabase como secret y despliega las cuatro funciones. La clave nunca llega al navegador.
+
+1. En console.anthropic.com, API Keys, crear una clave (y cargar saldo en Billing).
+2. En supabase.com/dashboard/account/tokens, crear un Access token.
+3. En GitHub, Settings, Secrets and variables, Actions, Repository secrets, crear:
+
+| Secret | Valor |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | La clave de Anthropic (empieza con `sk-ant-`) |
+| `SUPABASE_ACCESS_TOKEN` | El token de Supabase del paso 2 (empieza con `sbp_`) |
+| `SUPABASE_URL` y `SUPABASE_ANON_KEY` | Los mismos del sitio; de la URL se obtiene el proyecto |
+
+4. En GitHub, Actions, **Desplegar IA en Supabase**, Run workflow. También corre solo cada vez que cambia `supabase/functions` en `main`. Al final comprueba que la clave es válida y que las cuatro funciones responden.
+5. Para cambiar de clave, actualiza el secret y vuelve a correr el workflow.
+
+Opcional: en la pestaña Variables (no Secrets) se pueden fijar `ADVISOR_MODEL`, `NOTES_MODEL`, `GUIDE_MODEL`, `IA_MODEL` (por omisión `claude-opus-5-5`) y los límites diarios por usuario `ADVISOR_DAILY_LIMIT` (60), `NOTES_DAILY_LIMIT` (80), `GUIDE_DAILY_LIMIT` (20) e `IA_DAILY_LIMIT` (150).
+
+### Migraciones desde GitHub (opcional)
+
+En lugar de pegar cada archivo en el SQL Editor, el mismo workflow puede aplicar las migraciones pendientes:
+
+1. En Supabase, botón Connect, **Session pooler**, copiar la cadena de conexión, sustituir `[YOUR-PASSWORD]` por la contraseña de la base y guardarla como secret `SUPABASE_DB_URL`.
+2. Run workflow con la casilla **migraciones** marcada.
+3. Solo la primera vez, si ya corriste migraciones a mano, escribe en **ya_aplicadas_hasta** la versión de la última que corriste (por ejemplo `20261218000001`, el número al inicio del archivo) para que no se repitan.
 
 ## Desarrollo
 
