@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
-import { chunk, extractFile, isImage, looksScanned, type Extracted } from './extract'
-import { fileToBase64, ia } from './ia'
+import { chunk, extractFile, isImage, looksScanned, pdfPagesAsImages, type Extracted } from './extract'
+import { ia } from './ia'
 import { fromAI, toRow } from './refs'
 import type { StudyTopic } from './types'
 
@@ -50,11 +50,15 @@ export async function readDocument(file: File, onStatus: (text: string) => void 
   onStatus('Leyendo el archivo')
   let x: Extracted = await extractFile(file, (d, t) => onStatus(`Leyendo página ${d} de ${t}`))
   if (looksScanned(x)) {
-    if (file.size > 16_000_000) throw new Error('El PDF parece escaneado y pesa más de 16 MB. Divídelo en partes o súbelo como fotos.')
-    onStatus('El PDF no tiene texto; transcribiendo con IA (puede tardar un par de minutos)')
-    const r = await ia<OcrPages>('ocr', { pdf: await fileToBase64(file) })
-    if (r.error !== undefined) throw new Error(r.error)
-    x = { ...x, pages: r.data.pages.map((p) => ({ page: p.page, text: p.text })), chars: r.data.pages.reduce((a, p) => a + p.text.length, 0) }
+    // Por lotes de pocas páginas: cada llamada termina dentro del límite de tiempo de Supabase.
+    const pages: { page: number; text: string }[] = []
+    await pdfPagesAsImages(file, 4, async (images, first, last, total) => {
+      onStatus(`El PDF no tiene texto; transcribiendo con IA las páginas ${first} a ${last} de ${total}`)
+      const r = await ia<OcrPages>('ocr', { images })
+      if (r.error !== undefined) throw new Error(`Páginas ${first} a ${last}: ${r.error}`)
+      r.data.pages.forEach((p, k) => pages.push({ page: first + k, text: p.text }))
+    })
+    x = { ...x, pages, chars: pages.reduce((a, p) => a + p.text.length, 0) }
   }
   return x
 }
@@ -79,6 +83,39 @@ export async function uploadSource(
     if (e) throw new Error(e.message)
   }
   return { id: src.id as string, pages: x.pageCount, fragments: parts.length }
+}
+
+/** Propone el plan en dos pasos cortos: meses y títulos, y luego resúmenes y subtemas por lotes. */
+export async function proposePlan(
+  args: { title: string; text: string; start: string; end: string },
+  onStatus: (text: string) => void,
+): Promise<{ data: PlanProposal; error?: undefined } | { data?: undefined; error: string }> {
+  onStatus('Organizando el programa por meses')
+  const o = await ia<{ topics: { month: string; title: string }[] }>('plan', args)
+  if (o.error !== undefined) return { error: o.error }
+  const outline = o.data.topics.filter((t) => t.title.trim())
+  if (!outline.length) return { error: 'No se encontraron temas en el programa' }
+  const size = 10
+  const batches: { month: string; title: string }[][] = []
+  for (let i = 0; i < outline.length; i += size) batches.push(outline.slice(i, i + size))
+  const details: PlanProposal['topics'][] = new Array(batches.length)
+  let done = 0
+  const run = async (i: number) => {
+    const r = await ia<{ topics: { title: string; summary: string; subtopics: { title: string; summary: string }[] }[] }>('plan_detail', {
+      title: args.title, text: args.text, topics: batches[i],
+    })
+    // Si un lote falla, sus temas se guardan sin resumen ni subtemas en lugar de perder todo.
+    details[i] = batches[i].map((t, k) => {
+      const d = r.data?.topics[k]
+      return { month: t.month, title: t.title, summary: d?.summary ?? '', subtopics: d?.subtopics ?? [] }
+    })
+    done++
+    onStatus(`Detallando temas, ${done} de ${batches.length} partes`)
+  }
+  onStatus(`Detallando temas, 0 de ${batches.length} partes`)
+  await run(0) // el primero deja el programa en caché para los demás
+  for (let i = 1; i < batches.length; i += 3) await Promise.all([i, i + 1, i + 2].filter((k) => k < batches.length).map(run))
+  return { data: { topics: details.flat() } }
 }
 
 export interface PlanProposal { topics: { month: string; title: string; summary: string; subtopics: { title: string; summary: string }[] }[] }

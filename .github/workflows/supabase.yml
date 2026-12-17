@@ -12,7 +12,8 @@ name: Desplegar IA en Supabase
 #   SUPABASE_DB_URL        opcional, solo para aplicar migraciones (cadena del Session pooler)
 #
 # Variables opcionales (pestaña Variables, no Secrets): ADVISOR_MODEL, ADVISOR_DAILY_LIMIT,
-# NOTES_MODEL, NOTES_DAILY_LIMIT, GUIDE_MODEL, GUIDE_DAILY_LIMIT, IA_MODEL, IA_DAILY_LIMIT.
+# NOTES_MODEL, NOTES_DAILY_LIMIT, GUIDE_MODEL, GUIDE_DAILY_LIMIT, IA_MODEL, IA_DAILY_LIMIT,
+# IA_TIMEOUT_SECONDS (140 por omisión; con un plan de pago de Supabase se puede subir a 380).
 
 on:
   push:
@@ -99,11 +100,12 @@ jobs:
           GUIDE_DAILY_LIMIT: ${{ vars.GUIDE_DAILY_LIMIT }}
           IA_MODEL: ${{ vars.IA_MODEL }}
           IA_DAILY_LIMIT: ${{ vars.IA_DAILY_LIMIT }}
+          IA_TIMEOUT_SECONDS: ${{ vars.IA_TIMEOUT_SECONDS }}
         run: |
           f="$RUNNER_TEMP/supabase-secrets.env"
           umask 077
           echo "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY" > "$f"
-          for v in ADVISOR_MODEL ADVISOR_DAILY_LIMIT NOTES_MODEL NOTES_DAILY_LIMIT GUIDE_MODEL GUIDE_DAILY_LIMIT IA_MODEL IA_DAILY_LIMIT; do
+          for v in ADVISOR_MODEL ADVISOR_DAILY_LIMIT NOTES_MODEL NOTES_DAILY_LIMIT GUIDE_MODEL GUIDE_DAILY_LIMIT IA_MODEL IA_DAILY_LIMIT IA_TIMEOUT_SECONDS; do
             val="${!v}"
             [ -n "$val" ] && echo "$v=$val" >> "$f"
           done

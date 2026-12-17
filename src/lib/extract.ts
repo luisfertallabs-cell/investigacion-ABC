@@ -89,6 +89,44 @@ async function extractPdf(file: File, onProgress?: (done: number, total: number)
   return { pages, chars, pageCount, kind: 'pdf' }
 }
 
+/**
+ * Convierte las páginas de un PDF en imágenes JPEG (1568 px por lado) para transcribirlas
+ * por lotes. Llama a onBatch con cada lote de hasta `size` páginas.
+ */
+export async function pdfPagesAsImages(
+  file: File,
+  size: number,
+  onBatch: (images: { media_type: string; data: string }[], first: number, last: number, total: number) => Promise<void>,
+) {
+  const pdfjs = await import('pdfjs-dist')
+  const worker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+  pdfjs.GlobalWorkerOptions.workerSrc = worker
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) })
+  const doc = await task.promise
+  try {
+    let batch: { media_type: string; data: string }[] = []
+    let first = 1
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i)
+      const base = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: 1568 / Math.max(base.width, base.height) })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(viewport.width)
+      canvas.height = Math.round(viewport.height)
+      await page.render({ canvas, viewport }).promise
+      batch.push({ media_type: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.8).split(',')[1] })
+      page.cleanup()
+      if (batch.length === size || i === doc.numPages) {
+        await onBatch(batch, first, i, doc.numPages)
+        batch = []
+        first = i + 1
+      }
+    }
+  } finally {
+    await task.destroy()
+  }
+}
+
 /** Parte el texto en fragmentos de unos 1500 caracteres, sin cruzar páginas. */
 export function chunk(pages: ExtractedPage[], size = 1500) {
   const out: { page: number | null; content: string }[] = []

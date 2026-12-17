@@ -14,8 +14,15 @@ export async function ia<T = Record<string, unknown>>(action: string, body: Reco
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token}`, apikey: key ?? '' },
       body: JSON.stringify({ action, ...body }),
     })
-    const j = await res.json().catch(() => ({}))
-    if (!res.ok) return { error: (j as { error?: string }).error ?? (res.status === 404 ? 'La función ia aún no está desplegada en Supabase.' : 'La IA no está disponible.') }
+    // La función responde en flujo: espacios mientras trabaja y al final el JSON (o { error }).
+    const j = (await res.json().catch(() => ({}))) as { error?: string }
+    if (!res.ok) {
+      const fallback = res.status === 404 ? 'La función ia aún no está desplegada en Supabase.'
+        : res.status === 546 || res.status === 504 ? 'La IA tardó más de lo que permite Supabase. Intenta con menos material o menos elementos a la vez.'
+        : 'La IA no está disponible.'
+      return { error: j.error ?? fallback }
+    }
+    if (typeof j.error === 'string') return { error: j.error }
     return { data: j as T }
   } catch {
     return { error: 'No se pudo conectar. Verifica que la función ia esté desplegada.' }
