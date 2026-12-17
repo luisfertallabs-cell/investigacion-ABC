@@ -143,7 +143,7 @@ export default function PatientDetail() {
   }
 
   async function removeNote() {
-    if (!editingNote || !confirm('¿Eliminar esta nota del expediente?')) return
+    if (!editingNote || !confirm('¿Eliminar esta nota del expediente? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('clinical_notes').delete().eq('id', editingNote.id)
     setEditingNote(null); load()
   }
@@ -176,7 +176,7 @@ export default function PatientDetail() {
   }
 
   async function removePatient() {
-    if (!confirm('¿Eliminar al paciente y todo su expediente? No se puede deshacer.')) return
+    if (!confirm('¿Eliminar al paciente y todo su expediente? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('patients').delete().eq('id', id)
     nav('/pacientes')
   }

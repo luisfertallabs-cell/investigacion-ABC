@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { ia } from '../../lib/ia'
@@ -15,6 +15,7 @@ export default function QuizView() {
   const { id } = useParams()
   const { profile } = useAuth()
   const toast = useToast()
+  const nav = useNavigate()
   const [quiz, setQuiz] = useState<Quiz | null | undefined>(undefined)
   const [attempts, setAttempts] = useState<QuizAttempt[]>([])
   const [answers, setAnswers] = useState<(number | string | null)[]>([])
@@ -74,7 +75,16 @@ export default function QuizView() {
           <h1>{quiz.title}</h1>
           <p className="small muted" style={{ marginTop: 6 }}>{qs.length} preguntas{attempts.length ? `, mejor resultado ${Math.max(...attempts.map((a) => a.score ?? 0))}` : ''}</p>
         </div>
-        {review && <button className="btn ghost" onClick={() => { setResult(null); setAnswers(qs.map(() => null)) }}><Icon name="refresh" />Nuevo intento</button>}
+        <div className="row">
+          {review && <button className="btn ghost" onClick={() => { setResult(null); setAnswers(qs.map(() => null)) }}><Icon name="refresh" />Nuevo intento</button>}
+          {quiz.user_id === profile?.id && (
+            <button className="btn quiet" aria-label="Eliminar evaluación" title="Eliminar evaluación" onClick={async () => {
+              if (!confirm('¿Eliminar la evaluación con sus intentos? Se puede restaurar en Eliminados durante 30 días.')) return
+              await supabase.from('quizzes').delete().eq('id', quiz.id)
+              nav(back)
+            }}><Icon name="trash" /></button>
+          )}
+        </div>
       </div>
 
       {review && (

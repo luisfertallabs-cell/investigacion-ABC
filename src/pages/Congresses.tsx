@@ -66,7 +66,7 @@ export default function Congresses() {
   }
 
   async function remove() {
-    if (!editing?.id || !confirm('¿Eliminar congreso?')) return
+    if (!editing?.id || !confirm('¿Eliminar congreso? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('congresses').delete().eq('id', editing.id)
     setEditing(null); load()
   }

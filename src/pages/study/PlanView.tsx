@@ -66,7 +66,7 @@ export default function PlanView() {
   }
 
   const removePlan = async () => {
-    if (!confirm('¿Eliminar el plan con sus temas y evaluaciones? Las tarjetas se conservan.')) return
+    if (!confirm('¿Eliminar el plan con sus temas y evaluaciones? Las tarjetas se conservan. Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('study_plans').delete().eq('id', id)
     nav('/estudio')
   }

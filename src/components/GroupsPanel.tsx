@@ -47,7 +47,7 @@ export default function GroupsPanel({ people }: { people: Profile[] }) {
   }
 
   async function remove() {
-    if (!editing?.id || !confirm('¿Eliminar grupo y sus eventos?')) return
+    if (!editing?.id || !confirm('¿Eliminar grupo y sus eventos? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('groups').delete().eq('id', editing.id)
     setEditing(null); load()
   }

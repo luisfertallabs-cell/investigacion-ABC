@@ -59,7 +59,7 @@ export default function MessagesTab({ projectId, manage }: { projectId: string; 
   }
 
   async function remove(m: ProjectMessage) {
-    if (!confirm('¿Eliminar mensaje?')) return
+    if (!confirm('¿Eliminar mensaje? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('project_messages').delete().eq('id', m.id)
     setMessages((all) => all?.filter((x) => x.id !== m.id) ?? null)
   }

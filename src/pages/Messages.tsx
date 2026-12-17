@@ -85,6 +85,12 @@ export default function Messages() {
     if (error) { setDraft(body); toast('No se pudo enviar. Solo puedes escribir a compañeros de proyecto, grupo o programa.'); return }
     setAll((a) => [...(a ?? []), data as DirectMessage])
   }
+  const remove = async (m: DirectMessage) => {
+    if (!confirm('¿Eliminar el mensaje? Se puede restaurar en Eliminados durante 30 días.')) return
+    const { error } = await supabase.from('direct_messages').delete().eq('id', m.id)
+    if (error) { toast(error.message); return }
+    setAll((a) => a?.filter((x) => x.id !== m.id) ?? null)
+  }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }
 
   const contacts = people.filter((p) => p.id !== uid && (lastSeen.has(p.id) || online.has(p.id)))
@@ -125,6 +131,7 @@ export default function Messages() {
                           <div className="msg-text">{m.body}</div>
                           <div className="tiny muted">{when(m.created_at)}{mine && m.read_at ? ', leído' : ''}</div>
                         </div>
+                        {mine && <button className="icon-btn msg-del" onClick={() => remove(m)} aria-label="Eliminar mensaje" title="Eliminar mensaje"><Icon name="x" size={14} /></button>}
                       </div>
                     )
                   })}

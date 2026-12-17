@@ -27,6 +27,7 @@ type Cited = { url: string; title: string }[]
 
 export default function TopicView() {
   const { id } = useParams()
+  const nav = useNavigate()
   const [topic, setTopic] = useState<StudyTopic | null | undefined>(undefined)
   const [subs, setSubs] = useState<StudyTopic[]>([])
   const [editor, setEditor] = useState(false)
@@ -59,7 +60,16 @@ export default function TopicView() {
           <h1>{topic.title}</h1>
           {topic.summary && <p className="muted" style={{ marginTop: 8, maxWidth: 720 }}>{topic.summary}</p>}
         </div>
-        <button className="btn ghost" onClick={() => assistant.show(`Sobre el tema ${topic.title}: `)}><Icon name="ask" />Preguntar</button>
+        <div className="row">
+          <button className="btn ghost" onClick={() => assistant.show(`Sobre el tema ${topic.title}: `)}><Icon name="ask" />Preguntar</button>
+          {editor && (
+            <button className="btn quiet" aria-label="Eliminar tema" title="Eliminar tema" onClick={async () => {
+              if (!confirm(`¿Eliminar el tema${subs.length ? ' con sus subtemas' : ''}? Se puede restaurar en Eliminados durante 30 días.`)) return
+              await supabase.from('study_topics').delete().eq('id', topic.id)
+              nav(topic.parent_id ? `/estudio/tema/${topic.parent_id}` : `/estudio/plan/${topic.plan_id}`)
+            }}><Icon name="trash" /></button>
+          )}
+        </div>
       </div>
       {subs.length > 0 && (
         <div className="row wrap" style={{ marginBottom: 18, gap: 6 }}>
@@ -167,10 +177,17 @@ function CardsTab({ topic }: { topic: StudyTopic }) {
       {!cards ? <Skeleton n={3} h={60} /> : !cards.length ? <Empty icon="cards">Sin tarjetas para este tema</Empty> : (
         <div className="card-grid">
           {cards.map((c) => (
-            <button key={c.id} className={`flash${flip === c.id ? ' back' : ''}`} onClick={() => setFlip(flip === c.id ? null : c.id)}>
-              <span className="flash-face">{flip === c.id ? c.back : c.front}</span>
-              <span className="tiny muted">{flip === c.id ? (c.source || 'Respuesta') : `Próximo repaso ${fmtDate(c.due, { day: 'numeric', month: 'short' })}`}</span>
-            </button>
+            <div key={c.id} className="flash-wrap">
+              <button className={`flash${flip === c.id ? ' back' : ''}`} onClick={() => setFlip(flip === c.id ? null : c.id)}>
+                <span className="flash-face">{flip === c.id ? c.back : c.front}</span>
+                <span className="tiny muted">{flip === c.id ? (c.source || 'Respuesta') : `Próximo repaso ${fmtDate(c.due, { day: 'numeric', month: 'short' })}`}</span>
+              </button>
+              <button className="icon-btn flash-del" aria-label="Eliminar tarjeta" title="Eliminar tarjeta" onClick={async () => {
+                await supabase.from('flashcards').delete().eq('id', c.id)
+                setCards((l) => (l ?? []).filter((x) => x.id !== c.id))
+                toast('Tarjeta eliminada; puedes restaurarla en Eliminados')
+              }}><Icon name="trash" /></button>
+            </div>
           ))}
         </div>
       )}
@@ -249,7 +266,7 @@ function SlidesTab({ topic, editor }: { topic: StudyTopic; editor: boolean }) {
           <div className="row wrap">
             <button className="btn quiet sm" onClick={() => { navigator.clipboard.writeText(outline(cur.title, cur.slides, cur.sources)); toast('Esquema copiado') }}><Icon name="copy" />Copiar esquema</button>
             <a className="btn quiet sm" href="https://docs.google.com/presentation/create" target="_blank" rel="noreferrer" onClick={() => navigator.clipboard.writeText(outline(cur.title, cur.slides, cur.sources))}><Icon name="link" />Abrir en Google Slides</a>
-            {cur.user_id === profile?.id && <button className="btn quiet sm" onClick={async () => { await supabase.from('presentations').delete().eq('id', cur.id); setSel(null); load() }}><Icon name="trash" />Eliminar</button>}
+            {cur.user_id === profile?.id && <button className="btn quiet sm" onClick={async () => { await supabase.from('presentations').delete().eq('id', cur.id); setSel(null); load(); toast('Presentación eliminada; puedes restaurarla en Eliminados') }}><Icon name="trash" />Eliminar</button>}
           </div>
         </>
       )}

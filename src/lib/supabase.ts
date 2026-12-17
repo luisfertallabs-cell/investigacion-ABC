@@ -8,7 +8,7 @@ export const isConfigured = Boolean(url && key)
 const warnStyle = 'color:#a35b00;font-weight:600'
 
 export function warnSetup(msg: string) {
-  console.warn(`%c[Sara] ${msg}`, warnStyle)
+  console.warn(`%c[SARA] ${msg}`, warnStyle)
 }
 
 if (!isConfigured) {

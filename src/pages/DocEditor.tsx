@@ -238,7 +238,7 @@ function Workspace({ doc, setDoc, project, manage, me }: {
   }
 
   const remove = async () => {
-    if (!confirm('¿Eliminar este documento para todo el equipo?')) return
+    if (!confirm('¿Eliminar este documento para todo el equipo? Se puede restaurar en Eliminados durante 30 días.')) return
     const { error } = await supabase.from('docs').delete().eq('id', doc.id)
     if (error) { toast(error.message); return }
     navigate(doc.project_id ? `/proyectos/${doc.project_id}?tab=documentos` : '/documentos')
