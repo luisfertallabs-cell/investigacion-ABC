@@ -6,7 +6,7 @@ export default function AuthFrame({ children }: { children: ReactNode }) {
       <div className="auth-art">
         <img className="mark" src="./icon-512.png" alt="" />
         <div>
-          <h2>Sara</h2>
+          <h2>SARA</h2>
           <p>Sistema de Aprendizaje de Residentes del ABC</p>
         </div>
       </div>

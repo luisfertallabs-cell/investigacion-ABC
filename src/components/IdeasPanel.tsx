@@ -44,7 +44,7 @@ export default function IdeasPanel() {
   }
 
   async function remove() {
-    if (!editing?.id || !confirm('¿Eliminar esta idea?')) return
+    if (!editing?.id || !confirm('¿Eliminar esta idea? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('ideas').delete().eq('id', editing.id)
     setEditing(null); load()
   }

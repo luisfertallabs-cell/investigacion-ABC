@@ -613,7 +613,8 @@ tbody tr.clickable { cursor: pointer; }
 .msg-text { padding: 10px 14px; border-radius: var(--radius) 16px 16px 4px; background: var(--brand-softer); white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.mine .msg-text { border-radius: var(--radius) 16px 4px 16px; background: var(--brand); color: white; }
 .msg-del { opacity: 0; width: 28px; height: 28px; }
-.msg:hover .msg-del { opacity: 1; }
+.msg:hover .msg-del, .msg-del:focus-visible { opacity: 1; }
+@media (hover: none) { .msg-del { opacity: 0.6; } }
 
 /* Fases y autoría ---------------------------------------------------------- */
 
@@ -864,6 +865,11 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); }
 .flash { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-height: 140px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); text-align: left; cursor: pointer; font: inherit; color: var(--ink); transition: border-color 0.35s var(--ease), background 0.45s var(--ease); }
 .flash:hover { border-color: var(--line-2); }
 .flash.back { background: var(--accent-soft); border-color: #e0d1b8; }
+.flash-wrap { position: relative; display: flex; flex-direction: column; }
+.flash-wrap .flash { flex: 1; padding-right: 40px; }
+.flash-del { position: absolute; top: 8px; right: 8px; opacity: 0; transition: opacity 0.35s var(--ease); }
+.flash-wrap:hover .flash-del, .flash-del:focus-visible { opacity: 1; }
+@media (hover: none) { .flash-del { opacity: 0.7; } }
 .flash-face { font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
 .review { display: flex; flex-direction: column; align-items: center; gap: 18px; max-width: 720px; margin: 0 auto; }
 .review-card { width: 100%; min-height: 260px; padding: 40px 44px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 0 rgba(29, 33, 38, 0.04), 0 18px 40px -24px rgba(29, 33, 38, 0.25); animation: pop 0.45s var(--ease) both; }

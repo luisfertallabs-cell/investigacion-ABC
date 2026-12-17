@@ -53,7 +53,7 @@ export default function SubmissionsTab({ projectId, manage }: { projectId: strin
   }
 
   async function remove() {
-    if (!editing?.id || !confirm('¿Eliminar este envío?')) return
+    if (!editing?.id || !confirm('¿Eliminar este envío? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('submissions').delete().eq('id', editing.id)
     setEditing(null); load()
   }

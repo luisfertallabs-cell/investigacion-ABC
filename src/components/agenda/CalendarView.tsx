@@ -133,7 +133,7 @@ export default function CalendarView() {
   }
 
   async function remove() {
-    if (!editing?.id || !confirm('¿Eliminar evento?')) return
+    if (!editing?.id || !confirm('¿Eliminar evento? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('calendar_events').delete().eq('id', editing.id)
     setEditing(null); loadRange()
   }

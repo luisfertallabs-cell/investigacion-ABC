@@ -76,7 +76,7 @@ export default function DataTab({ project, variables, manage }: { project: Proje
   }
 
   async function remove() {
-    if (!editing?.id || !confirm('¿Eliminar este registro?')) return
+    if (!editing?.id || !confirm('¿Eliminar este registro? Se puede restaurar en Eliminados durante 30 días.')) return
     const { error } = await supabase.from('records').delete().eq('id', editing.id)
     if (error) return toast('Sin permiso para eliminar')
     setEditing(null); load()

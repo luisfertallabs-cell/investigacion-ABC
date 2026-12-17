@@ -148,7 +148,7 @@ export default function DocumentsTab({ project, manage, onProject }: { project: 
   async function makeFolderWithApi() {
     setBusy('carpeta')
     try {
-      const f = await createFolder(`${project.title} (Sara)`)
+      const f = await createFolder(`${project.title} (SARA)`)
       const { data, error } = await supabase.from('projects')
         .update({ drive_folder_id: f.id, drive_folder_url: f.webViewLink }).eq('id', project.id).select().single()
       if (error) throw error

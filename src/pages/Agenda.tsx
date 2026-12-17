@@ -121,7 +121,7 @@ function Pendientes() {
   }
 
   async function clearDone() {
-    if (!confirm('¿Eliminar todos los pendientes completados de esta vista?')) return
+    if (!confirm('¿Eliminar todos los pendientes completados de esta vista? Se pueden restaurar en Eliminados durante 30 días.')) return
     const ids = done.map((d) => d.id)
     await supabase.from('agenda_items').delete().in('id', ids)
     load()

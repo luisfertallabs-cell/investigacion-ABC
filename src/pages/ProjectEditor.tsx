@@ -87,7 +87,7 @@ export default function ProjectEditor() {
   }
 
   async function remove() {
-    if (!id || !confirm('¿Eliminar este proyecto y todos sus registros?')) return
+    if (!id || !confirm('¿Eliminar este proyecto y todos sus registros? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('projects').delete().eq('id', id)
     toast('Proyecto eliminado')
     nav('/proyectos')

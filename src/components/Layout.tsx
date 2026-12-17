@@ -58,6 +58,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     { to: '/mensajes', icon: 'message', label: 'Mensajes', count: unread },
     { to: '/asesor', icon: 'ask', label: 'Conversaciones' },
     ...(isCoordinator ? [{ to: '/equipo', icon: 'user', label: 'Equipo' }] : []),
+    { to: '/eliminados', icon: 'trash', label: 'Eliminados' },
   ]
   const spaceItems = space === 'estudio' ? STUDY : research
 
@@ -74,7 +75,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <aside className="sidebar">
         <Link to="/" className="brand">
           <img src="./favicon.png" alt="" />
-          <span>Sara<small>Sistema de Aprendizaje de Residentes del ABC</small></span>
+          <span>SARA<small>Sistema de Aprendizaje de Residentes del ABC</small></span>
         </Link>
         <div className="switch" role="tablist" aria-label="Ventana">
           <Link to="/estudio" className={space === 'estudio' ? 'on' : ''} role="tab" aria-selected={space === 'estudio'}><Icon name="book" />Estudio</Link>
@@ -97,7 +98,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <main className="main">
         <div className="mobile-top">
-          <span className="mobile-brand"><img src="./favicon.png" alt="" />Sara</span>
+          <span className="mobile-brand"><img src="./favicon.png" alt="" />SARA</span>
           <div className="row" style={{ gap: 2 }}>
             <NavLink to="/avisos" className="icon-btn badge-host" aria-label="Avisos"><Icon name="bell" />{!!notices && <span className="count">{notices}</span>}</NavLink>
             <NavLink to="/pacientes" className="icon-btn" aria-label="Pacientes"><Icon name="clipboard" /></NavLink>

@@ -26,7 +26,7 @@ export default function Advisor() {
   useEffect(() => { load() }, [profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function remove(t: AdvisorThread) {
-    if (!confirm('¿Eliminar esta conversación?')) return
+    if (!confirm('¿Eliminar esta conversación? Se puede restaurar en Eliminados durante 30 días.')) return
     await supabase.from('advisor_threads').delete().eq('id', t.id)
     if (active === t.id) setActive(null)
     load()

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { PersonalStep, SpecialtyStep, personalValid, specialtyValid, type ProfileDraft } from '../components/ProfileSteps'
@@ -45,7 +46,10 @@ export default function Profile() {
             <div className="muted small">{session?.user.email}{isCoordinator ? ', Coordinación' : ''}</div>
           </div>
         </div>
-        <button className="btn ghost" onClick={signOut}><Icon name="logout" />Salir</button>
+        <div className="row" style={{ gap: 8 }}>
+          <Link className="btn ghost" to="/eliminados"><Icon name="trash" />Eliminados</Link>
+          <button className="btn ghost" onClick={signOut}><Icon name="logout" />Salir</button>
+        </div>
       </div>
 
       <form onSubmit={save} className="grid two" style={{ alignItems: 'start' }}>
