@@ -38,7 +38,7 @@ Todas las funciones de IA corren en cuatro Edge Functions de Supabase (`asesor`,
 4. En GitHub, Actions, **Desplegar IA en Supabase**, Run workflow. También corre solo cada vez que cambia `supabase/functions` en `main`. Al final comprueba que la clave es válida y que las cuatro funciones responden.
 5. Para cambiar de clave, actualiza el secret y vuelve a correr el workflow.
 
-Opcional: en la pestaña Variables (no Secrets) se pueden fijar `ADVISOR_MODEL`, `NOTES_MODEL`, `GUIDE_MODEL`, `IA_MODEL` (por omisión `claude-opus-5-5`) y los límites diarios por usuario `ADVISOR_DAILY_LIMIT` (60), `NOTES_DAILY_LIMIT` (80), `GUIDE_DAILY_LIMIT` (20) e `IA_DAILY_LIMIT` (150).
+Opcional: en la pestaña Variables (no Secrets) se pueden fijar `ADVISOR_MODEL`, `NOTES_MODEL`, `GUIDE_MODEL`, `IA_MODEL` (por omisión `claude-opus-5-5`) y los límites diarios por usuario `ADVISOR_DAILY_LIMIT` (60), `NOTES_DAILY_LIMIT` (80), `GUIDE_DAILY_LIMIT` (20) e `IA_DAILY_LIMIT` (150), y `IA_TIMEOUT_SECONDS` (140: Supabase corta cada llamada a los 150 s en el plan Free; con un plan de pago, que permite 400 s, se puede subir a 380).
 
 ### Migraciones desde GitHub (opcional)
 

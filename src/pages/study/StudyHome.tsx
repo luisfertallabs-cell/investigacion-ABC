@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
-import { ia } from '../../lib/ia'
 import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
 import { isAdmin, usePrograms } from '../../lib/programs'
-import { monthKey, monthLabel, readDocument, saveTopics, type PlanProposal } from '../../lib/study'
+import { monthKey, monthLabel, proposePlan, readDocument, saveTopics, type PlanProposal } from '../../lib/study'
 import { fmtDate, isoDate, today } from '../../lib/format'
 import type { StudyPlan, StudyTopic } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
@@ -150,8 +149,8 @@ function NewPlan({ onClose }: { onClose: () => void }) {
   }
 
   const propose = async () => {
-    setBusy('Organizando el programa por meses'); setError('')
-    const r = await ia<PlanProposal>('plan', { title, text, start, end })
+    setError('')
+    const r = await proposePlan({ title, text, start, end }, setBusy)
     setBusy('')
     if (r.error !== undefined) setError(r.error)
     else setProposal(r.data)

@@ -1,7 +1,8 @@
 // Edge Function "ia": funciones de estudio, referencias y lectura de documentos con Claude.
 //
 // Recibe { action, ... } con el JWT del usuario y responde JSON. Acciones:
-//   plan        programa anual (texto) a temas por mes con subtemas
+//   plan        programa anual (texto) a temas por mes (solo mes y título, respuesta corta)
+//   plan_detail resumen y subtemas de un lote de temas del plan (el navegador pide varios lotes)
 //   guide       guía de estudio de un tema con búsqueda de guías y artículos recientes
 //   cards       tarjetas de memoria (pregunta y respuesta) desde un tema o una fuente
 //   quiz        evaluación de opción múltiple y preguntas abiertas
@@ -13,7 +14,12 @@
 //   schedule    lee un PDF o texto de guardias o clases y devuelve fechas por persona
 //   ocr         transcribe un PDF escaneado sin capa de texto
 //
-// Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL y IA_DAILY_LIMIT (opcionales).
+// Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
+//
+// Límites de Supabase: cada llamada tiene un tope de tiempo (150 s en el plan Free, 400 s en
+// los de pago) y de CPU. Por eso la respuesta se envía como flujo con espacios cada 10 s (evita
+// el corte por inactividad), el modelo se lee evento por evento sin reconstruir JSON parcial
+// (poca CPU) y la llamada se cancela antes del tope para devolver un error claro en lugar de 546.
 
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
@@ -21,6 +27,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 const MODEL = Deno.env.get('IA_MODEL') ?? 'claude-opus-5-5'
 const DAILY_LIMIT = Number(Deno.env.get('IA_DAILY_LIMIT') ?? '150')
 const MAX_PDF = 22_000_000 // caracteres base64 (unos 16 MB)
+const TIMEOUT_MS = Math.max(30, Number(Deno.env.get('IA_TIMEOUT_SECONDS') ?? '140')) * 1000
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -52,8 +59,9 @@ const REF = obj({
 })
 
 const SCHEMAS: Record<string, Schema> = {
-  plan: obj({
-    topics: { type: 'array', items: obj({ month: str, title: str, summary: str, subtopics: { type: 'array', items: obj({ title: str, summary: str }) } }) },
+  plan: obj({ topics: { type: 'array', items: obj({ month: str, title: str }) } }),
+  plan_detail: obj({
+    topics: { type: 'array', items: obj({ title: str, summary: str, subtopics: { type: 'array', items: obj({ title: str, summary: str }) } }) },
   }),
   cards: obj({ cards: { type: 'array', items: obj({ front: str, back: str, source: str }) } }),
   quiz: obj({
@@ -103,7 +111,9 @@ const BASE = `Eres el asistente académico de la plataforma Investigación ABC p
 
 const SYSTEM: Record<string, string> = {
   plan: `${BASE}
-Conviertes un programa académico anual (temario de residencia o curso) en un plan de estudio mensual. Respeta el orden y los meses del programa si los indica; si no, distribuye los temas de forma equilibrada entre los meses disponibles, con temas troncales primero. Cada tema lleva un resumen de una o dos líneas con lo que se espera dominar y de 2 a 8 subtemas concretos. month va en formato AAAA-MM.`,
+Conviertes un programa académico anual (temario de residencia o curso) en un plan de estudio mensual. Respeta el orden y los meses del programa si los indica; si no, distribuye los temas de forma equilibrada entre los meses disponibles, con temas troncales primero. En este paso entrega solo el mes (formato AAAA-MM) y el título de cada tema, en orden; los resúmenes y subtemas se piden después.`,
+  plan_detail: `${BASE}
+Recibes un programa académico y una lista de temas ya asignados a meses. Para cada tema de la lista, en el mismo orden y con el mismo título, escribe un resumen de una o dos líneas con lo que se espera dominar y de 2 a 8 subtemas concretos, cada uno con un resumen de una línea. Básate en el programa.`,
   guide: `${BASE}
 Escribes guías de estudio para residentes de cirugía. Busca en la web las guías internacionales y artículos más recientes y relevantes del tema (WSES, SAGES, ERAS, ASCRS, EAES, Tokio, NCCN, ACS, ESMO, AGA y similares; revisiones en revistas quirúrgicas indexadas) y úsalos junto con los fragmentos de las fuentes del usuario.
 La guía en markdown lleva: objetivos de aprendizaje, conceptos clave por subtema, algoritmo de manejo (lista numerada), perlas y errores frecuentes, puntos que suelen preguntarse en el examen, y qué cambió en las guías recientes. Cita en el texto con [n] que corresponda al orden de refs. Usa tablas cuando comparen opciones. Al final entrega todo con la herramienta entregar.`,
@@ -135,24 +145,59 @@ Transcribe fielmente el texto de cada página del documento o de cada imagen (un
 // Llamadas al modelo -----------------------------------------------------------------
 
 type Content = Anthropic.ContentBlockParam[] | string
+type AI = { client: Anthropic; signal: AbortSignal }
+type Block = Record<string, unknown> & { type: string }
 
-async function structured(client: Anthropic, action: string, content: Content, maxTokens = 16000, effort: 'low' | 'medium' | 'high' = 'medium') {
-  const msg = await client.messages.stream({
+class TimeoutError extends Error {}
+
+// Lee la respuesta del modelo evento por evento. No usa el ayudante de flujo del SDK porque
+// reconstruye el JSON parcial de cada herramienta en cada fragmento, lo que gasta CPU de más.
+async function call(ai: AI, params: Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>) {
+  const stream = await ai.client.messages.create({ ...params, stream: true }, { signal: ai.signal })
+  const blocks: Block[] = []
+  const inputs: string[] = []
+  let stop: string | null = null
+  for await (const ev of stream) {
+    if (ev.type === 'content_block_start') {
+      blocks[ev.index] = { ...(ev.content_block as unknown as Block) }
+      inputs[ev.index] = ''
+    } else if (ev.type === 'content_block_delta') {
+      const b = blocks[ev.index]
+      const d = ev.delta as unknown as Record<string, unknown>
+      if (d.type === 'text_delta') b.text = String(b.text ?? '') + String(d.text)
+      else if (d.type === 'input_json_delta') inputs[ev.index] += String(d.partial_json)
+      else if (d.type === 'thinking_delta') b.thinking = String(b.thinking ?? '') + String(d.thinking)
+      else if (d.type === 'signature_delta') b.signature = d.signature
+      else if (d.type === 'citations_delta') {
+        if (!Array.isArray(b.citations)) b.citations = []
+        ;(b.citations as unknown[]).push(d.citation)
+      }
+    } else if (ev.type === 'content_block_stop') {
+      if (inputs[ev.index]) blocks[ev.index].input = JSON.parse(inputs[ev.index])
+    } else if (ev.type === 'message_delta') {
+      stop = ev.delta.stop_reason
+    }
+  }
+  return { content: blocks.filter(Boolean), stop }
+}
+
+async function structured(ai: AI, action: string, content: Content, maxTokens = 16000, effort: 'low' | 'medium' | 'high' = 'medium') {
+  const msg = await call(ai, {
     model: MODEL,
     max_tokens: maxTokens,
     thinking: { type: 'adaptive' },
     output_config: { effort, format: { type: 'json_schema', schema: SCHEMAS[action] } },
     system: [{ type: 'text', text: SYSTEM[action], cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content }],
-  }).finalMessage()
-  if (msg.stop_reason === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
-  if (msg.stop_reason === 'max_tokens') throw new UserError('El resultado fue demasiado largo. Pide menos elementos o un fragmento más corto.')
-  const text = msg.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join('')
+  } as Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>)
+  if (msg.stop === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
+  if (msg.stop === 'max_tokens') throw new UserError('El resultado fue demasiado largo. Pide menos elementos o un fragmento más corto.')
+  const text = msg.content.filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('')
   return JSON.parse(text) as Json
 }
 
 // Con búsqueda web no se puede usar salida estructurada (choca con las citas): el resultado llega por una herramienta estricta.
-async function withSearch(client: Anthropic, action: string, content: Content, maxUses = 6) {
+async function withSearch(ai: AI, action: string, content: Content, maxUses = 6) {
   const tools: Anthropic.ToolUnion[] = [
     { type: 'web_search_20260318', name: 'web_search', max_uses: maxUses },
     { name: 'entregar', description: 'Entrega el resultado final. Llámala una sola vez, al terminar.', input_schema: DELIVER[action] as Anthropic.Tool.InputSchema, strict: true },
@@ -160,7 +205,7 @@ async function withSearch(client: Anthropic, action: string, content: Content, m
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content }]
   const cited = new Map<string, string>()
   for (let round = 0; round < 6; round++) {
-    const msg = await client.messages.stream({
+    const msg = await call(ai, {
       model: MODEL,
       max_tokens: 32000,
       thinking: { type: 'adaptive' },
@@ -168,20 +213,52 @@ async function withSearch(client: Anthropic, action: string, content: Content, m
       system: [{ type: 'text', text: SYSTEM[action], cache_control: { type: 'ephemeral' } }],
       messages,
       tools,
-    }).finalMessage()
+    } as Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>)
     for (const b of msg.content) {
-      if (b.type === 'text' && b.citations) for (const c of b.citations) {
+      if (b.type === 'text' && Array.isArray(b.citations)) for (const c of b.citations) {
         const cc = c as { url?: string; title?: string }
         if (cc.url) cited.set(cc.url, cc.title ?? cc.url)
       }
     }
-    if (msg.stop_reason === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
-    const call = msg.content.find((b) => b.type === 'tool_use' && b.name === 'entregar') as Anthropic.ToolUseBlock | undefined
-    if (call) return { ...(call.input as Json), cited: [...cited].map(([url, title]) => ({ url, title })) }
-    messages.push({ role: 'assistant', content: msg.content as Anthropic.ContentBlockParam[] })
-    if (msg.stop_reason !== 'pause_turn') messages.push({ role: 'user', content: 'Entrega ahora el resultado con la herramienta entregar.' })
+    if (msg.stop === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
+    const done = msg.content.find((b) => b.type === 'tool_use' && b.name === 'entregar')
+    if (done) return { ...(done.input as Json), cited: [...cited].map(([url, title]) => ({ url, title })) }
+    messages.push({ role: 'assistant', content: msg.content as unknown as Anthropic.ContentBlockParam[] })
+    if (msg.stop !== 'pause_turn') messages.push({ role: 'user', content: 'Entrega ahora el resultado con la herramienta entregar.' })
   }
   throw new UserError('No se obtuvo un resultado completo. Intenta de nuevo.')
+}
+
+function errorMessage(err: unknown) {
+  if (err instanceof UserError) return err.message
+  if (err instanceof TimeoutError || err instanceof Anthropic.APIUserAbortError) {
+    return 'La IA tardó más de lo que permite Supabase. Intenta con menos material o menos elementos a la vez.'
+  }
+  console.error(err)
+  if (err instanceof Anthropic.RateLimitError) return 'El servicio está saturado. Intenta en un minuto.'
+  if (err instanceof Anthropic.AuthenticationError) return 'La clave de Anthropic no es válida.'
+  if (err instanceof Anthropic.BadRequestError) return 'El documento o la solicitud no se pudo procesar (revisa tamaño y número de páginas).'
+  if (err instanceof SyntaxError) return 'La respuesta llegó incompleta. Intenta de nuevo.'
+  return 'La IA no respondió. Intenta de nuevo.'
+}
+
+// Responde como flujo: espacios cada 10 s mientras trabaja (JSON los ignora al inicio) y al
+// final el JSON del resultado o { error }. Cancela la llamada al modelo antes del tope de Supabase.
+function respond(ctl: AbortController, work: () => Promise<Json>) {
+  const enc = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const beat = setInterval(() => { try { c.enqueue(enc.encode(' ')) } catch { /* cerrado */ } }, 10_000)
+      const timer = setTimeout(() => ctl.abort(new TimeoutError()), TIMEOUT_MS)
+      let out: Json
+      try { out = await work() } catch (err) { out = { error: errorMessage(err) } }
+      clearInterval(beat)
+      clearTimeout(timer)
+      c.enqueue(enc.encode(JSON.stringify(out)))
+      c.close()
+    },
+  })
+  return new Response(body, { status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 }
 
 // Contexto de estudio ---------------------------------------------------------------
@@ -268,10 +345,12 @@ Deno.serve(async (req) => {
   if ((count ?? 0) >= DAILY_LIMIT) return json(429, { error: `Alcanzaste el límite de ${DAILY_LIMIT} solicitudes en 24 horas` })
   await admin.from('ai_usage').insert({ user_id: user.id, fn: `ia:${action}` })
 
-  const client = new Anthropic({ apiKey })
+  const client = new Anthropic({ apiKey, maxRetries: 1 })
+  const ctl = new AbortController()
+  const ai: AI = { client, signal: ctl.signal }
   const today = new Date().toISOString().slice(0, 10)
 
-  try {
+  return respond(ctl, async () => {
     switch (action) {
       case 'plan': {
         const text = s(body.text, 60000).trim()
@@ -281,11 +360,23 @@ Deno.serve(async (req) => {
           `Periodo: ${s(body.start, 10) || 'sin definir'} al ${s(body.end, 10) || 'sin definir'} (hoy ${today})`,
           '', 'Texto del programa:', text,
         ].join('\n')
-        return json(200, await structured(client, 'plan', prompt, 32000))
+        return await structured(ai, 'plan', prompt, 16000)
+      }
+      case 'plan_detail': {
+        const text = s(body.text, 60000).trim()
+        const list = (Array.isArray(body.topics) ? body.topics : []).slice(0, 15) as Json[]
+        if (!list.length) throw new UserError('Faltan temas')
+        const topics = list.map((t, i) => `${i + 1}. ${s(t.month, 7)} ${s(t.title, 300)}`).join('\n')
+        // El programa va primero y marcado para caché: los lotes siguientes lo leen más barato.
+        const content: Anthropic.ContentBlockParam[] = [
+          { type: 'text', text: `Programa: ${s(body.title, 200)}\n\nTexto del programa:\n${text || '(sin texto)'}`, cache_control: { type: 'ephemeral' } },
+          { type: 'text', text: `Temas (${list.length}):\n${topics}` },
+        ]
+        return await structured(ai, 'plan_detail', content, 16000, 'low')
       }
       case 'guide': {
         const ctx = await topicContext(db, s(body.topic_id, 40))
-        return json(200, await withSearch(client, 'guide', `${ctx.text}\n\nEscribe la guía de estudio de este tema. Fecha de hoy ${today}.`))
+        return (await withSearch(ai, 'guide', `${ctx.text}\n\nEscribe la guía de estudio de este tema. Fecha de hoy ${today}.`))
       }
       case 'cards': {
         const n = clampInt(body.n, 5, 60, 20)
@@ -295,7 +386,7 @@ Deno.serve(async (req) => {
         else text = s(body.text, 60000)
         if (text.trim().length < 40) throw new UserError('Falta material para crear tarjetas')
         const focus = s(body.focus, 500)
-        return json(200, await structured(client, 'cards', `${text}\n\nCrea ${n} tarjetas.${focus ? ` Enfócate en: ${focus}` : ''}`, 24000))
+        return (await structured(ai, 'cards', `${text}\n\nCrea ${n} tarjetas.${focus ? ` Enfócate en: ${focus}` : ''}`, 24000))
       }
       case 'quiz': {
         const ids = (Array.isArray(body.topic_ids) ? body.topic_ids : []).slice(0, 12).map((x) => s(x, 40))
@@ -306,35 +397,35 @@ Deno.serve(async (req) => {
         const open = clampInt(body.n_open, 0, 15, 2)
         if (!mcq && !open) throw new UserError('Indica cuántas preguntas')
         const kind = s(body.kind, 20) === 'mensual' ? 'examen mensual de consolidación' : s(body.kind, 20) === 'final' ? 'examen final' : 'práctica'
-        return json(200, await structured(client, 'quiz', `${parts.join('\n\n')}\n\nCrea una ${kind} con ${mcq} preguntas de opción múltiple y ${open} preguntas abiertas.`, 32000))
+        return (await structured(ai, 'quiz', `${parts.join('\n\n')}\n\nCrea una ${kind} con ${mcq} preguntas de opción múltiple y ${open} preguntas abiertas.`, 32000))
       }
       case 'grade': {
         const items = (Array.isArray(body.items) ? body.items : []).slice(0, 20) as Json[]
         if (!items.length) throw new UserError('Sin respuestas que calificar')
         const text = items.map((it, i) => `Pregunta ${i + 1}: ${s(it.stem, 3000)}\nRespuesta modelo: ${s(it.model_answer, 3000)}\nRúbrica: ${s(it.rubric, 2000)}\nFuente de la pregunta: ${s(it.citation, 500) || '(sin fuente)'}\nRespuesta del residente: ${s(it.answer, 4000) || '(en blanco)'}`).join('\n\n')
-        return json(200, await structured(client, 'grade', `${text}\n\nCalifica cada respuesta en el mismo orden.`, 12000, 'low'))
+        return (await structured(ai, 'grade', `${text}\n\nCalifica cada respuesta en el mismo orden.`, 12000, 'low'))
       }
       case 'slides': {
         const ctx = await topicContext(db, s(body.topic_id, 40))
         const focus = s(body.focus, 500)
-        return json(200, await withSearch(client, 'slides', `${ctx.text}\n\nDiseña la presentación de este tema.${focus ? ` Enfoque solicitado: ${focus}` : ''} Fecha de hoy ${today}.`))
+        return (await withSearch(ai, 'slides', `${ctx.text}\n\nDiseña la presentación de este tema.${focus ? ` Enfoque solicitado: ${focus}` : ''} Fecha de hoy ${today}.`))
       }
       case 'refs_search': {
         let text = s(body.query, 1000)
         if (body.topic_id) text = (await topicContext(db, s(body.topic_id, 40))).text.slice(0, 6000) + (text ? `\nEnfoque: ${text}` : '')
         if (text.trim().length < 3) throw new UserError('Escribe el tema')
-        return json(200, await withSearch(client, 'refs_search', `${text}\n\nBusca las referencias clave y recientes. Fecha de hoy ${today}.`, 8))
+        return (await withSearch(ai, 'refs_search', `${text}\n\nBusca las referencias clave y recientes. Fecha de hoy ${today}.`, 8))
       }
       case 'ref_format': {
         const refs = (Array.isArray(body.refs) ? body.refs : []).slice(0, 150)
         const journal = s(body.journal, 200).trim()
         if (!refs.length || !journal) throw new UserError('Faltan referencias o el nombre de la revista')
-        return json(200, await withSearch(client, 'ref_format', `Revista: ${journal}\n\nReferencias (JSON):\n${JSON.stringify(refs).slice(0, 150000)}`, 4))
+        return (await withSearch(ai, 'ref_format', `Revista: ${journal}\n\nReferencias (JSON):\n${JSON.stringify(refs).slice(0, 150000)}`, 4))
       }
       case 'ref_parse': {
         const text = s(body.text, 60000).trim()
         if (text.length < 10) throw new UserError('Pega al menos una referencia')
-        return json(200, await structured(client, 'ref_parse', text, 24000, 'low'))
+        return (await structured(ai, 'ref_parse', text, 24000, 'low'))
       }
       case 'schedule': {
         const people = (Array.isArray(body.people) ? body.people : []).slice(0, 400).map((x) => s(x, 120))
@@ -354,7 +445,7 @@ Deno.serve(async (req) => {
           content.push({ type: 'text', text })
         }
         content.push({ type: 'text', text: hint + '\n\nExtrae todas las asignaciones.' })
-        return json(200, await structured(client, 'schedule', content, 32000))
+        return (await structured(ai, 'schedule', content, 32000))
       }
       case 'draft': {
         const instruction = s(body.instruction, 2000).trim()
@@ -373,7 +464,7 @@ Deno.serve(async (req) => {
         if (doc) parts.push(`Texto actual del documento (para mantener coherencia; no lo repitas):\n${doc}`)
         const refs = (Array.isArray(body.refs) ? body.refs : []).slice(0, 150).map((r, i) => `${i + 1}. ${s(r, 600)}`)
         parts.push(refs.length ? `Referencias disponibles:\n${refs.join('\n')}` : 'No hay referencias disponibles: no cites, marca [pendiente] donde haga falta una cita.')
-        return json(200, await structured(client, 'draft', `${parts.join('\n\n')}\n\nRedacta: ${instruction}`, 16000))
+        return (await structured(ai, 'draft', `${parts.join('\n\n')}\n\nRedacta: ${instruction}`, 16000))
       }
       case 'ocr': {
         const pdf = String(body.pdf ?? '')
@@ -395,18 +486,9 @@ Deno.serve(async (req) => {
           if (total > MAX_PDF) throw new UserError('Las imágenes pesan demasiado')
         }
         content.push({ type: 'text', text: 'Transcribe cada página.' })
-        return json(200, await structured(client, 'ocr', content, 64000, 'low'))
+        return (await structured(ai, 'ocr', content, 64000, 'low'))
       }
     }
-    return json(400, { error: 'Acción no válida' })
-  } catch (err) {
-    if (err instanceof UserError) return json(422, { error: err.message })
-    console.error(err)
-    let error = 'La IA no respondió. Intenta de nuevo.'
-    if (err instanceof Anthropic.RateLimitError) error = 'El servicio está saturado. Intenta en un minuto.'
-    else if (err instanceof Anthropic.AuthenticationError) error = 'La clave de Anthropic no es válida.'
-    else if (err instanceof Anthropic.BadRequestError) error = 'El documento o la solicitud no se pudo procesar (revisa tamaño y número de páginas).'
-    else if (err instanceof SyntaxError) error = 'La respuesta llegó incompleta. Intenta de nuevo.'
-    return json(502, { error })
-  }
+    throw new UserError('Acción no válida')
+  })
 })
