@@ -74,7 +74,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <aside className="sidebar">
         <Link to="/" className="brand">
           <img src="./favicon.png" alt="" />
-          <span>Investigación ABC<small>Centro Médico ABC</small></span>
+          <span>Sara<small>Sistema de Aprendizaje de Residentes del ABC</small></span>
         </Link>
         <div className="switch" role="tablist" aria-label="Ventana">
           <Link to="/estudio" className={space === 'estudio' ? 'on' : ''} role="tab" aria-selected={space === 'estudio'}><Icon name="book" />Estudio</Link>
@@ -97,7 +97,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <main className="main">
         <div className="mobile-top">
-          <img src="./favicon.png" alt="Centro Médico ABC" />
+          <span className="mobile-brand"><img src="./favicon.png" alt="" />Sara</span>
           <div className="row" style={{ gap: 2 }}>
             <NavLink to="/avisos" className="icon-btn badge-host" aria-label="Avisos"><Icon name="bell" />{!!notices && <span className="count">{notices}</span>}</NavLink>
             <NavLink to="/pacientes" className="icon-btn" aria-label="Pacientes"><Icon name="clipboard" /></NavLink>
