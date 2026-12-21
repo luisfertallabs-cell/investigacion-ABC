@@ -164,7 +164,7 @@ export function VideoComments({ version, admin, reloadKey }: { version: ClassVid
   if (!admin && !list.length) return null
   return (
     <section className="section" style={{ marginTop: 18 }}>
-      <h3 style={{ marginBottom: 8 }}>Comentarios {admin ? 'para quien presenta' : 'de los administradores'}</h3>
+      <h3 style={{ marginBottom: 8 }}>{admin ? 'Comentarios con minuto' : 'Comentarios de los administradores'}</h3>
       {list.length > 0 && (
         <ul className="review-list">
           {list.map((c) => (

@@ -164,7 +164,7 @@ export function ClassVideoModal({ cls, video, admin, me, presenterName, name, on
           {(status === 'revision' || status === 'aprobado') && (
             <>
               {status === 'aprobado' && <p className="small muted" style={{ marginBottom: 10 }}>Aprobado. Al publicarlo todo el programa puede verlo.</p>}
-              <Field label="Comentarios para quien presenta" full>
+              <Field label="Mensaje para quien presenta (obligatorio al regresar)" full>
                 <textarea className="textarea" rows={3} maxLength={4000} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Qué corregir, con el minuto si aplica" />
               </Field>
               <div className="row wrap" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
