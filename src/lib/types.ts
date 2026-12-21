@@ -159,7 +159,7 @@ export interface CalendarEvent {
 
 export interface ProjectMessage { id: string; project_id: string; user_id: string | null; body: string; created_at: string }
 
-export interface AdvisorThread { id: string; user_id: string; project_id: string | null; title: string; created_at: string; updated_at: string }
+export interface AdvisorThread { id: string; user_id: string; project_id: string | null; title: string; created_at: string; updated_at: string; stage?: string | null; kind?: 'libre' | 'atorado' | 'revision' | 'literatura' }
 export interface AdvisorMessage { id: string; thread_id: string; role: 'user' | 'assistant'; content: string; author_id: string | null; created_at: string }
 
 export type DocumentKind = 'carpeta' | 'documento' | 'hoja' | 'presentacion' | 'pdf' | 'enlace'

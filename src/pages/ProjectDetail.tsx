@@ -216,7 +216,7 @@ export default function ProjectDetail() {
               </>
             )}
             {tab === 'mensajes' && <MessagesTab projectId={id} manage={manage} />}
-            {tab === 'asesor' && <AdvisorTab projectId={id} />}
+            {tab === 'asesor' && <AdvisorTab project={project} />}
           </div>
         </>
       )}

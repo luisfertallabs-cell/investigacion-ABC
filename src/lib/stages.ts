@@ -237,3 +237,24 @@ export function routeProgress(p: Pick<Project, 'study_type' | 'phase'>, done: Se
   const part = st ? st.items.filter((it) => done.has(itemKey(st.key, it.key))).length / st.items.length : 0
   return Math.round(((i + part) / (route.length - 1)) * 100)
 }
+
+/** Texto para la asesora: qué es la etapa y sus puntos (el servidor agrega cuáles ya están marcados). */
+export function stageContext(p: Pick<Project, 'study_type'>, key: ProjectPhase) {
+  const s = routeFor(p).find((x) => x.key === key) ?? ALL.find((x) => x.key === key)
+  if (!s) return ''
+  return [
+    `${s.label}: ${s.what}`,
+    `Por qué importa: ${s.why}`,
+    `Puntos de la lista (llave: punto): ${s.items.map((it) => `${itemKey(s.key, it.key)}: ${it.label}`).join('; ')}`,
+  ].join('\n')
+}
+
+/** Guía de reporte sugerida para revisar borradores según el tipo de estudio. */
+export const REPORTING = ['CARE', 'SCARE', 'STROBE', 'PROCESS', 'PRISMA', 'CONSORT'] as const
+export type Reporting = (typeof REPORTING)[number]
+export function reportingFor(studyType: string | null | undefined): Reporting {
+  if (studyType === 'rc') return 'CARE'
+  if (studyType === 'sc') return 'PROCESS'
+  if (studyType === 'rs' || studyType === 'rs-ma') return 'PRISMA'
+  return 'STROBE'
+}

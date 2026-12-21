@@ -9,8 +9,17 @@ import { downloadHtmlAsDocx } from '../../lib/htmlDocx'
 import { gatherTemplate, seedFrom } from '../docs/DocsList'
 import { fmtDate } from '../../lib/format'
 import type { Project, ProjectPhase } from '../../lib/types'
-import { Skeleton, useToast } from '../ui'
+import { Field, Modal, Skeleton, useToast } from '../ui'
 import { Icon } from '../Icon'
+
+const STUCK = [
+  'No sé por dónde empezar',
+  'No encuentro literatura útil',
+  'No sé qué diseño o estadística usar',
+  'El equipo no avanza o no hay tiempo',
+  'Un trámite está detenido',
+  'Otra cosa',
+]
 
 export interface Mark { item: string; done_by: string | null; done_at: string }
 
@@ -45,6 +54,7 @@ export default function StagesTab({ project, manage, onProject, selected, onSele
   const people = useDirectory()
   const [marks, setMarks] = checklist
   const [busy, setBusy] = useState('')
+  const [stuck, setStuck] = useState<{ reason: string; detail: string } | null>(null)
   const route = routeFor(project)
   const current = stageIndex(project)
   const shownIndex = Math.max(0, selected ? route.findIndex((s) => s.key === selected) : current)
@@ -56,6 +66,14 @@ export default function StagesTab({ project, manage, onProject, selected, onSele
     const el = nav.current?.querySelector<HTMLElement>('button.on')
     if (nav.current && el && nav.current.scrollWidth > nav.current.clientWidth) nav.current.scrollLeft = el.offsetLeft - nav.current.clientWidth / 2 + el.clientWidth / 2
   }, [shownIndex, marks === null])
+
+  function askStuck() {
+    if (!stuck) return
+    const reason = stuck.reason === 'Otra cosa' ? '' : `${stuck.reason}. `
+    const q = `Me atoré en la etapa ${stage.label}. ${reason}${stuck.detail.trim()}`.trim()
+    setStuck(null)
+    navigate(`/proyectos/${project.id}?tab=asesor&etapa=${stage.key}&modo=atorado&auto=1&q=${encodeURIComponent(q)}`)
+  }
 
   if (!marks) return <Skeleton n={4} h={52} />
 
@@ -194,6 +212,14 @@ export default function StagesTab({ project, manage, onProject, selected, onSele
             </>
           )}
 
+          <div className="stuck-row">
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <div className="strong small">¿Se atoraron en esta etapa?</div>
+              <div className="tiny muted">La asesora conoce el proyecto y esta etapa; propone el siguiente paso pequeño.</div>
+            </div>
+            <button type="button" className="btn ghost sm" onClick={() => setStuck({ reason: STUCK[0], detail: '' })}><Icon name="compass" />Me atoré</button>
+          </div>
+
           {manage && (
             <div className="stage-actions">
               {isCurrent && next && (
@@ -216,6 +242,22 @@ export default function StagesTab({ project, manage, onProject, selected, onSele
           )}
         </section>
       </div>
+      {stuck && (
+        <Modal title={`Me atoré en ${stage.label}`} onClose={() => setStuck(null)} footer={<>
+          <button className="btn ghost" onClick={() => setStuck(null)}>Cancelar</button>
+          <button className="btn primary" onClick={askStuck}>Pedir ayuda a la asesora</button>
+        </>}>
+          <Field label="¿Qué pasa?" group>
+            <div className="chips">
+              {STUCK.map((r) => <button key={r} type="button" className={`chip${stuck.reason === r ? ' on' : ''}`} onClick={() => setStuck({ ...stuck, reason: r })}>{r}</button>)}
+            </div>
+          </Field>
+          <Field label="Cuéntale más (opcional)" hint="Qué intentaron y dónde se detuvieron. Sin datos de pacientes.">
+            <textarea className="textarea" rows={4} maxLength={1500} value={stuck.detail} onChange={(e) => setStuck({ ...stuck, detail: e.target.value })} />
+          </Field>
+          <p className="tiny muted">La discusión queda guardada en la pestaña Asesor del proyecto y la ve todo el equipo.</p>
+        </Modal>
+      )}
     </div>
   )
 }
