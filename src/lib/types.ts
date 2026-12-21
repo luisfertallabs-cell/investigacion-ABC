@@ -257,6 +257,19 @@ export interface Idea {
   proposal: IdeaProposal | null
   project_id: string | null
   created_at: string
+  kind: 'idea' | 'caso' | 'pregunta'
+  topic: string | null
+  study_kind: string | null
+}
+
+export interface IdeaMember {
+  idea_id: string
+  user_id: string
+  status: 'solicitado' | 'aceptado'
+  author_order: number | null
+  role: string | null
+  note: string
+  created_at: string
 }
 
 export interface CongressPlan { user_id: string; congress_id: string; decision: 'por_decidir' | 'si' | 'no' }

@@ -58,7 +58,7 @@ export default function Projects() {
     ...(isCoordinator ? [{ id: 'todos' as Tab, label: 'Todos' }] : []),
     { id: 'mios', label: isCoordinator ? 'Donde participo' : 'Mis proyectos' },
     { id: 'disponibles', label: 'Disponibles' },
-    { id: 'ideas', label: 'Ideas' },
+    { id: 'ideas', label: 'Banco de ideas' },
   ]
 
   return (
