@@ -18,7 +18,7 @@ export function ClassExamSection({ cls, admin, me }: { cls: ProgramClass; admin:
   }
   useEffect(() => { load() }, [cls.id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (exam === undefined) return null
-  if (admin) return <ExamAdmin cls={cls} exam={exam} onChange={load} />
+  if (admin) return <ExamAdmin exam={exam} create={() => ensureClassExam(cls)} onChange={load} />
   if (!exam || exam.status === 'borrador' || cls.presenter_id === me) return null
   return <ExamEntry exam={exam} />
 }
@@ -47,7 +47,7 @@ function ExamEntry({ exam }: { exam: Exam }) {
 }
 
 /** Para los admins: preparar el banco, ajustar la calificación, abrir o cerrar y ver resultados. */
-function ExamAdmin({ cls, exam, onChange }: { cls: ProgramClass; exam: Exam | null; onChange: () => void }) {
+export function ExamAdmin({ exam, create, onChange, monthly }: { exam: Exam | null; create: () => Promise<Exam>; onChange: () => void; monthly?: boolean }) {
   const toast = useToast()
   const [step, setStep] = useState('')
   const [bank, setBank] = useState<ExamQuestion[]>([])
@@ -73,8 +73,8 @@ function ExamAdmin({ cls, exam, onChange }: { cls: ProgramClass; exam: Exam | nu
   const prepare = async () => {
     try {
       setStep('Preparando')
-      const e = exam ?? await ensureClassExam(cls)
-      const n = await buildBank(e.id, { per: bank.length ? 3 : 7, onStep: setStep })
+      const e = exam ?? await create()
+      const n = await buildBank(e.id, { per: bank.length ? 3 : monthly ? 5 : 7, onStep: setStep })
       toast(`${n} preguntas nuevas en el banco`)
       setShowBank(true)
       onChange(); loadAll()
@@ -87,6 +87,20 @@ function ExamAdmin({ cls, exam, onChange }: { cls: ProgramClass; exam: Exam | nu
     const { error } = await supabase.from('exams').update(patch).eq('id', exam.id)
     if (error) { toast(error.message); return }
     toast(ok); onChange()
+  }
+  // Examen mensual: las preguntas activas de los exámenes de las clases del mes, una clase por objetivo.
+  const fromClasses = async () => {
+    try {
+      setStep('Tomando preguntas')
+      const e = exam ?? await create()
+      const { data, error } = await supabase.rpc('monthly_bank_from_classes', { e: e.id })
+      if (error) throw new Error(error.message)
+      toast(data ? `${data} preguntas de los exámenes de las clases` : 'No hay preguntas nuevas en los exámenes de las clases del mes')
+      if (data) setShowBank(true)
+      onChange(); loadAll()
+    } catch (err) {
+      toast((err as Error).message)
+    } finally { setStep('') }
   }
   const toggle = async (q: ExamQuestion) => {
     const { error } = await supabase.from('exam_questions').update({ active: !q.active }).eq('id', q.id)
@@ -119,19 +133,24 @@ function ExamAdmin({ cls, exam, onChange }: { cls: ProgramClass; exam: Exam | nu
   const cfgOk = cfg.n >= 3 && cfg.n <= 30 && cfg.fast >= 3 && cfg.slow > cfg.fast && cfg.slow <= 1200
 
   return (
-    <section className="section exam-admin" style={{ marginTop: 18 }}>
+    <section className="section exam-admin" style={{ marginTop: monthly ? 0 : 18 }}>
       <div className="row" style={{ justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
-        <h3>Examen de la clase</h3>
+        <h3>{monthly ? 'Examen del mes' : 'Examen de la clase'}</h3>
         {exam && <span className={`chip ${TONE[exam.status]}`}>{EXAM_STATUS[exam.status]}</span>}
       </div>
 
       {!exam || !bank.length ? (
         <>
           <p className="small muted" style={{ marginBottom: 10 }}>
-            SARA escribe un banco de 30 a 40 preguntas prácticas agrupadas por objetivo, con la transcripción y la revisión de la clase si existen.
-            Cada residente recibe preguntas distintas del banco; tú lo revisas antes de abrirlo.
+            {monthly
+              ? 'Integra los temas de todas las clases del mes. Toma las preguntas de los exámenes de cada clase (una clase por objetivo, para que entren todas) o pide a SARA un banco nuevo.'
+              : 'SARA escribe un banco de 30 a 40 preguntas prácticas agrupadas por objetivo, con la transcripción y la revisión de la clase si existen.'}
+            {' '}Cada residente recibe preguntas distintas del banco; tú lo revisas antes de abrirlo.
           </p>
-          <button className="btn primary" disabled={!!step} onClick={prepare}><Icon name="quiz" />{step || 'Preparar banco de preguntas'}</button>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {monthly && <button className="btn primary" disabled={!!step} onClick={fromClasses}>{step === 'Tomando preguntas' ? step : 'Tomar preguntas de las clases'}</button>}
+            <button className={`btn ${monthly ? 'ghost' : 'primary'}`} disabled={!!step} onClick={prepare}><Icon name="quiz" />{step && step !== 'Tomando preguntas' ? step : monthly ? 'Generar con SARA' : 'Preparar banco de preguntas'}</button>
+          </div>
         </>
       ) : (
         <>
@@ -147,6 +166,7 @@ function ExamAdmin({ cls, exam, onChange }: { cls: ProgramClass; exam: Exam | nu
             {exam.status === 'abierto' && <button className="btn ghost" onClick={() => update({ status: 'cerrado' }, 'Examen cerrado; ya pueden ver las respuestas')}>Cerrar examen</button>}
             {exam.status === 'cerrado' && <button className="btn ghost" onClick={() => update({ status: 'abierto' }, 'Examen abierto de nuevo')}>Abrir de nuevo</button>}
             <button className="btn quiet" onClick={() => setShowBank((v) => !v)}>{showBank ? 'Ocultar banco' : 'Revisar banco'}</button>
+            {monthly && exam.status === 'borrador' && <button className="btn quiet" disabled={!!step} onClick={fromClasses}>Tomar de las clases</button>}
             <button className="btn quiet" disabled={!!step} onClick={prepare}>{step || 'Agregar preguntas'}</button>
           </div>
 

@@ -114,7 +114,7 @@ export default function ExamView() {
   if (exam === undefined || mine === undefined) return <Skeleton n={4} />
   if (!exam) return <Empty icon="quiz">Este examen no existe o no tienes acceso.</Empty>
 
-  const back = <Link className="back" to={`/comunidad/${exam.program_id}?tab=clases${exam.class_id ? `&video=${exam.class_id}` : ''}`}><Icon name="back" />Volver a la clase</Link>
+  const back = <Link className="back" to={exam.class_id ? `/comunidad/${exam.program_id}?tab=clases&video=${exam.class_id}` : `/comunidad/${exam.program_id}?tab=examenes`}><Icon name="back" />{exam.class_id ? 'Volver a la clase' : 'Exámenes del programa'}</Link>
 
   // Pregunta en curso.
   if (live) {
@@ -160,7 +160,7 @@ export default function ExamView() {
     return (
       <div className="exam-page">
         {back}
-        <div className="page-head"><div><div className="eyebrow">Examen de la clase</div><h1>{exam.title}</h1></div></div>
+        <div className="page-head"><div><div className="eyebrow">{exam.kind === 'mensual' ? 'Examen del mes' : 'Examen de la clase'}</div><h1>{exam.title}</h1></div></div>
         <div className="score-band">
           <span className="score">{grade(mine.score)}</span>
           <div>
@@ -189,10 +189,10 @@ export default function ExamView() {
   return (
     <div className="exam-page">
       {back}
-      <div className="page-head"><div><div className="eyebrow">Examen de la clase</div><h1>{exam.title}</h1></div></div>
+      <div className="page-head"><div><div className="eyebrow">{exam.kind === 'mensual' ? 'Examen del mes' : 'Examen de la clase'}</div><h1>{exam.title}</h1></div></div>
       {exam.status !== 'abierto' ? <Empty icon="quiz">{exam.status === 'cerrado' ? 'El examen ya se cerró.' : 'El examen aún no está abierto.'}</Empty> : (
         <div className="exam-card exam-intro">
-          <p>{started ? `Vas en la pregunta ${(mine!.current ?? 0) + 1} de ${mine!.total}. El tiempo de la pregunta en curso siguió corriendo.` : `Son ${exam.n_questions} preguntas prácticas sobre la clase, distintas para cada residente.`}</p>
+          <p>{started ? `Vas en la pregunta ${(mine!.current ?? 0) + 1} de ${mine!.total}. El tiempo de la pregunta en curso siguió corriendo.` : `Son ${exam.n_questions} preguntas prácticas sobre ${exam.kind === 'mensual' ? 'las clases del mes' : 'la clase'}, distintas para cada residente.`}</p>
           <ol className="exam-rules">
             <li>Una pregunta a la vez; al responder no se puede regresar.</li>
             <li>{exam.mode === 'bono'

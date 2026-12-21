@@ -52,3 +52,21 @@ export async function ensureClassExam(cls: { id: string; program_id: string; tit
   if (error) throw new Error(/exams/.test(error.message) ? 'Falta aplicar la migración del examen por clase en Supabase' : error.message)
   return made as Exam
 }
+
+export const monthLabel = (month: string) => new Date(`${month.slice(0, 7)}-15T12:00:00`).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })
+
+/** Examen mensual de un programa; lo crea en preparación con 20 preguntas si no existe (solo admins). */
+export async function ensureMonthlyExam(programId: string, month: string) {
+  const m = `${month.slice(0, 7)}-01`
+  const { data } = await supabase.from('exams').select('*').eq('program_id', programId).eq('kind', 'mensual').eq('month', m).maybeSingle()
+  if (data) return data as Exam
+  const { data: made, error } = await supabase.from('exams').insert({ kind: 'mensual', program_id: programId, month: m, n_questions: 20, title: `Examen de ${monthLabel(m)}` }).select('*').single()
+  if (error) throw new Error(/exams/.test(error.message) ? 'Falta aplicar la migración del examen por clase en Supabase' : error.message)
+  return made as Exam
+}
+
+export interface DashExam { id: string; kind: 'clase' | 'mensual'; title: string; status: Exam['status']; date: string; presenter_id: string | null; mode: Exam['mode']; finished: number; started: number; avg_score: number | null; avg_ms: number | null; pct_ok: number | null; focus: number }
+export interface DashPerson { user_id: string; name: string | null; year: number | null; scores: Record<string, { score: number | null; finished: boolean; ms: number }>; avg: number | null; focus: number }
+export interface DashWeak { objective: string; exam: string; class_title: string | null; n: number; errors: number; pct_ok: number; avg_ms: number | null }
+export interface Dashboard { month: string; exams: DashExam[]; people: DashPerson[]; weak: DashWeak[] }
+export interface MyExam { id: string; kind: 'clase' | 'mensual'; title: string; status: Exam['status']; class_id: string | null; date: string; n_questions: number; started: boolean; finished: boolean; score: number | null; presenter: boolean }

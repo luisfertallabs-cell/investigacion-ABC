@@ -744,7 +744,18 @@ Deno.serve(async (req) => {
           if (Array.isArray(rep.errors) && rep.errors.length) ctx.push(`Errores que la revisión encontró en la clase (pregunta lo correcto):\n${(rep.errors as Json[]).map((e) => `${e.text} => ${e.correction}`).join('\n')}`)
           if (Array.isArray(rev?.transcript)) ctx.push(`Transcripción de la clase:\n${(rev!.transcript as { text: string }[]).map((x) => x.text).join(' ').slice(0, 60000)}`)
         } else {
-          ctx.push(`Examen: ${ex.title}.`)
+          // Examen mensual: las clases del mes con los objetivos de su revisión, sin transcripciones.
+          ctx.push(`Examen mensual: ${ex.title}. Integra los temas de todas las clases del mes; define un objetivo por clase (hasta 8), con el título de la clase al inicio.`)
+          const end = new Date(`${ex.month}T12:00:00Z`); end.setUTCMonth(end.getUTCMonth() + 1)
+          const { data: cls } = await db.from('program_classes').select('id, title, doctor, class_date')
+            .eq('program_id', ex.program_id).gte('class_date', ex.month).lt('class_date', end.toISOString().slice(0, 10)).order('class_date')
+          const { data: revs } = await db.from('class_video_reviews').select('class_id, report').in('class_id', (cls ?? []).map((c) => c.id))
+          const lines = (cls ?? []).map((c, i) => {
+            const rep = ((revs ?? []).find((r) => r.class_id === c.id)?.report ?? {}) as Json
+            const objs = Array.isArray(rep.objectives) ? `: ${(rep.objectives as string[]).slice(0, 6).join('; ')}` : ''
+            return `${i + 1}. ${c.title}${c.doctor ? ` (${c.doctor})` : ''}${objs}`
+          })
+          if (lines.length) ctx.push(`Clases del mes:\n${lines.join('\n')}`)
         }
         const extra = s(body.topics, 4000).trim()
         if (extra) ctx.push(`Temas a evaluar:\n${extra}`)
