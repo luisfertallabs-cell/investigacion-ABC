@@ -105,7 +105,7 @@ src/components/project/        StagesTab (etapas y lista de verificación), Cele
 src/components/followup/       FollowCard (mensaje con Copiar, WhatsApp y Ya le escribí), WeeklyCard, Gantt
 src/components/congress/       Dates (DatesView: calendario de cierres, congresos y convocatorias; CallModal)
 src/components/readings/       PdfViewer (PDF con pdfjs, páginas diferidas, avance por página, goTo), ReadingModal (asignar o editar una lectura y preparar el recorrido)
-src/lib/transcribe.ts          revisión de clases en el navegador: audio a 16 kHz con medidas (volumen, silencio, saturación), 8 fotogramas, Whisper en un worker (`workers/whisper.worker.ts`, transformers.js, modelo `onnx-community/whisper-base`, WebGPU o wasm), runReview y rerunReview (trabajos que siguen al cerrar la ventana)
+src/lib/transcribe.ts          revisión de clases en el navegador: audio a 16 kHz con medidas (volumen, silencio, saturación), 8 fotogramas, Whisper en un worker (`workers/whisper.worker.ts`, transformers.js, modelo `onnx-community/whisper-base`, WebGPU solo si hay adaptador real, si no wasm; el motor ONNX se sirve desde el sitio y no de un CDN; bloques de 5 minutos con ventanas de 30 s traslapadas), runReview y rerunReview (trabajos que siguen al cerrar la ventana)
 src/lib/classVideos.ts         clases grabadas: estados, videoDue (7 días antes), countdown, driveEmbed (vista previa de Drive)
 src/lib/readings.ts            lectura guiada: bucket `lecturas`, stateOf, uploadReadingPdf (texto por página), pdfUrl firmada, weekOf
 src/components/IdeasPanel.tsx  banco de ideas; ProposalView.tsx muestra la propuesta del asesor

@@ -105,7 +105,7 @@ export async function runReview(versionId: string, file: File) {
     const [{ audio, duration, metrics }, frames] = await Promise.all([readAudio(file), grabFrames(file)])
     const segments = await whisper(audio, (e) => {
       if (e.type === 'model') set(versionId, { step: 'modelo', pct: e.progress ?? 0, text: `Descargando el modelo de transcripción, ${e.progress ?? 0}% (solo la primera vez)` })
-      if (e.type === 'progress' && e.total) set(versionId, { step: 'transcribiendo', pct: Math.round(((e.done ?? 0) / e.total) * 100), text: `Transcribiendo, minuto ${Math.min(Math.round(duration / 60), Math.round(((e.done ?? 0) * 30) / 60))} de ${Math.max(1, Math.round(duration / 60))}` })
+      if (e.type === 'progress' && e.total) set(versionId, { step: 'transcribiendo', pct: Math.round(((e.done ?? 0) / e.total) * 100), text: `Transcribiendo, ${e.done ? `minuto ${Math.min(Math.round(duration / 60), (e.done ?? 0) * 5)} de ${Math.max(1, Math.round(duration / 60))}` : `${Math.max(1, Math.round(duration / 60))} minutos de video; avanza cada 5 minutos`}` })
     })
     if (!segments.length) throw new Error('No se reconoció voz en el video')
     set(versionId, { step: 'analizando', pct: 100, text: 'Analizando la clase con la rúbrica (unos minutos)' })
