@@ -5,6 +5,8 @@ import { fmtDate } from '../../lib/format'
 import type { ClassVideo, ClassVideoVersion, ProgramClass } from '../../lib/types'
 import { Field, Modal, useToast } from '../ui'
 import { Icon } from '../Icon'
+import { ReviewReport, ReviewRunner, VideoComments } from './ClassReview'
+import { runReview, useReviewJob } from '../../lib/transcribe'
 
 /** Estado del video y, mientras falte entregarlo, la cuenta regresiva. */
 export function VideoChip({ cls, video }: { cls: ProgramClass; video?: ClassVideo }) {
@@ -32,6 +34,9 @@ export function ClassVideoModal({ cls, video, admin, me, presenterName, name, on
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState('')
   const [shown, setShown] = useState<number | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [commentsKey, setCommentsKey] = useState(0)
+  const [reviewed, setReviewed] = useState<boolean | null>(null)
   const presenter = cls.presenter_id === me
   const handler = presenter || admin
   const status = video?.status ?? 'pendiente'
@@ -44,6 +49,17 @@ export function ClassVideoModal({ cls, video, admin, me, presenterName, name, on
   useEffect(() => { load() }, [cls.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = versions.find((v) => v.version === (shown ?? video?.version)) ?? versions[0]
+  const latest = versions[0]
+  const job = useReviewJob(latest?.id)
+  useEffect(() => {
+    if (!latest || admin) return
+    supabase.rpc('class_review_done', { v: latest.id }).then(({ data }) => setReviewed(!!data))
+  }, [latest?.id, job?.step]) // eslint-disable-line react-hooks/exhaustive-deps
+  const addComment = async (at: number | null, body: string) => {
+    if (!latest) return
+    const { error } = await supabase.from('class_video_comments').insert({ version_id: latest.id, at_seconds: at, body: body.slice(0, 2000), from_ai: true })
+    if (error) toast(error.message); else setCommentsKey((k) => k + 1)
+  }
   const watchUrl = handler ? current?.url : video?.published_url
   const embed = watchUrl ? driveEmbed(watchUrl) : null
   const canUpload = handler && !['aprobado', 'publicado'].includes(status)
@@ -52,13 +68,14 @@ export function ClassVideoModal({ cls, video, admin, me, presenterName, name, on
 
   const upload = async () => {
     setBusy('subir')
-    const { error } = await supabase.from('class_video_versions').insert({
+    const { data, error } = await supabase.from('class_video_versions').insert({
       class_id: cls.id, url: url.trim(), note: note.trim(), minutes: Number(minutes) > 0 ? Math.min(600, Math.round(Number(minutes))) : null,
-    })
+    }).select('id').single()
     setBusy('')
-    if (error) { toast(error.message); return }
-    toast('Entregado; los administradores ya tienen aviso')
-    setUrl(''); setNote(''); setMinutes(''); setShown(null)
+    if (error || !data) { toast(error?.message ?? 'No se pudo entregar'); return }
+    toast(file ? 'Entregado; ahora se transcribe en esta computadora para la revisión' : 'Entregado; los administradores ya tienen aviso')
+    if (file) runReview(data.id, file)
+    setUrl(''); setNote(''); setMinutes(''); setShown(null); setFile(null)
     load(); onChange()
   }
   const review = async (decision: 'correcciones' | 'aprobado' | 'publicado' | 'retirar') => {
@@ -117,6 +134,9 @@ export function ClassVideoModal({ cls, video, admin, me, presenterName, name, on
               <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://drive.google.com/file/d/..." inputMode="url" />
             </Field>
             <Field label="Duración (min)"><input className="input" type="number" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></Field>
+            <Field label="Archivo del video para la revisión automática" full hint="No se sube: se transcribe en esta computadora y solo se envía el texto.">
+              <input className="input" type="file" accept="video/*,audio/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            </Field>
             <Field label={versions.length ? 'Qué cambiaste' : 'Nota (opcional)'} full>
               <textarea className="textarea" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
@@ -125,6 +145,16 @@ export function ClassVideoModal({ cls, video, admin, me, presenterName, name, on
           <div className="row" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
             <button className="btn primary" disabled={!okUrl || !!busy} onClick={upload}><Icon name="upload" />{busy === 'subir' ? 'Entregando' : 'Entregar'}</button>
           </div>
+        </section>
+      )}
+
+      {latest && admin && <ReviewReport version={latest} onAddComment={addComment} />}
+      {latest && handler && <VideoComments version={latest} admin={admin} reloadKey={commentsKey} />}
+      {latest && presenter && !admin && (job || reviewed === false) && (
+        <section className="section" style={{ marginTop: 18 }}>
+          <h3 style={{ marginBottom: 6 }}>Revisión automática</h3>
+          {job?.step === 'listo' || reviewed ? <p className="small muted">Listo: los administradores tienen el reporte de la versión {latest.version}.</p>
+            : <ReviewRunner version={latest} label="Elegir archivo del video" />}
         </section>
       )}
 

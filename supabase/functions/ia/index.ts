@@ -127,6 +127,22 @@ const DELIVER: Record<string, Schema> = {
   }),
   refs_search: obj({ refs: { type: 'array', items: obj({ ref: REF, why: str }) } }),
   ref_format: obj({ style_name: str, rules: str, in_text: str, formatted: strs, source_url: str }),
+  class_review: obj({
+    objectives: strs,
+    criteria: { type: 'array', items: obj({
+      key: { type: 'string', enum: ['cobertura', 'precision', 'evidencia', 'claridad', 'duracion', 'tecnica'] },
+      score: { type: 'integer' },
+      justification: str,
+    }) },
+    errors: { type: 'array', items: obj({ time: str, text: str, correction: str }) },
+    comments: { type: 'array', items: obj({
+      time: str,
+      kind: { type: 'string', enum: ['fortaleza', 'mejora', 'error', 'tecnica'] },
+      text: str,
+      suggestion: str,
+    }) },
+    summary: str,
+  }),
   verify_source: obj({
     status: { type: 'string', enum: ['verificada', 'parcial', 'dudosa'] },
     work: str, authors: strs, year: str, publisher: str, edition: str, identifier: str, url: str,
@@ -199,6 +215,19 @@ Eres la tutora de lectura de un residente de cirugía que está leyendo un artí
 4. No resuelvas por él las preguntas de comprensión ni la lectura crítica: oriéntalo a la página donde encontrarlo.
 5. Si algo no está en el artículo, dilo. Nunca inventes cifras.
 Tono cálido y motivador, sin competencia. Respuesta corta (máximo 180 palabras), en markdown simple.`,
+  class_review: `${BASE}
+Revisas la calidad de una clase grabada por un residente de cirugía para sus compañeros (sesión académica). Recibes la transcripción automática con marcas [mm:ss] (puede tener errores de reconocimiento de voz: no los cuentes como errores del ponente), algunos fotogramas del video con su minuto y medidas del audio. Es un reporte para los administradores del programa: concreto, justo y útil para mejorar, sin dureza.
+1. Deduce de 3 a 6 objetivos de aprendizaje que una clase de ese tema debe cubrir para un residente de cirugía (objectives).
+2. Califica cada criterio de 1 a 10 (10 es excelente) con una justificación breve y concreta:
+   cobertura: qué tanto cubre los objetivos.
+   precision: errores de contenido o datos desactualizados (cada uno en errors con su minuto, lo que dijo y la corrección).
+   evidencia: respaldo en guías y bibliografía vigentes; busca en la web las guías actuales del tema para comparar y menciona cuáles.
+   claridad: estructura, orden y ritmo.
+   duracion: si la duración es adecuada para el tema y para el horario de la clase.
+   tecnica: audio (con las medidas: volumen, silencios, saturación), imagen y legibilidad de las diapositivas en los fotogramas. Si no hay fotogramas, califica solo el audio y dilo.
+3. comments: de 5 a 15 comentarios con minuto (mm:ss) ordenados por tiempo: fortalezas, mejoras, errores o aspectos técnicos, cada uno con una sugerencia accionable.
+4. summary: tres o cuatro oraciones con la impresión general y las tres mejoras principales.
+Usa solo minutos que aparezcan en la transcripción o en los fotogramas. No inventes citas: si mencionas una guía, que sea una que encontraste. Entrega con la herramienta entregar.`,
   ocr: `${BASE}
 Transcribe fielmente el texto de cada página del documento o de cada imagen (una página por imagen, en orden), conservando títulos, listas y tablas en texto plano. No resumas ni corrijas. Si una imagen muestra datos de un paciente (nombre, expediente), omítelos.`,
 }
@@ -610,6 +639,69 @@ Deno.serve(async (req) => {
         const answer = s(out.answer, 20000)
         const { data: saved } = await db.from('reading_doubts').insert({ reading_id: rid, page, question, answer, pages }).select('id, created_at').maybeSingle()
         return { answer, pages, id: saved?.id ?? null, created_at: saved?.created_at ?? null }
+      }
+      case 'class_review': {
+        const vid = s(body.version_id, 40)
+        const { data: ver } = await db.from('class_video_versions').select('id, class_id, version, minutes').eq('id', vid).maybeSingle()
+        if (!ver) throw new UserError('Versión no encontrada')
+        const { data: cls } = await db.from('program_classes').select('id, program_id, title, doctor, class_date, start_time, end_time').eq('id', ver.class_id).maybeSingle()
+        if (!cls) throw new UserError('Clase no encontrada')
+        const { data: isAdmin } = await db.rpc('admin_of_class', { c: cls.id })
+        const { data: prog } = await admin.from('programs').select('name').eq('id', cls.program_id).maybeSingle()
+        const { data: prev } = await admin.from('class_video_reviews').select('transcript, duration_s, audio').eq('version_id', vid).maybeSingle()
+        // Transcripción del navegador; si no viene, la guardada (un admin que vuelve a analizar).
+        let segs = (Array.isArray(body.segments) ? body.segments : []).slice(0, 6000).map((x) => {
+          const o = x as Json
+          return { t: clampInt(o.t, 0, 36000, 0), text: s(o.text, 1000).trim() }
+        }).filter((x) => x.text)
+        if (!segs.length && Array.isArray(prev?.transcript)) segs = prev!.transcript as { t: number; text: string }[]
+        if (!segs.length) throw new UserError('Elige el archivo del video para transcribirlo')
+        const duration = clampInt(body.duration ?? prev?.duration_s, 0, 36000, 0)
+        const audioIn = (body.audio && typeof body.audio === 'object' ? body.audio : prev?.audio ?? {}) as Json
+        const audio = { loudness_db: Number(audioIn.loudness_db) || null, silence_pct: Number(audioIn.silence_pct) || 0, clipping_pct: Number(audioIn.clipping_pct) || 0 }
+        const mmss = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+        const transcript = segs.map((x) => `[${mmss(x.t)}] ${x.text}`).join('\n').slice(0, 120000)
+        const sched = cls.start_time && cls.end_time
+          ? Math.round((Date.parse(`2000-01-01T${cls.end_time}`) - Date.parse(`2000-01-01T${cls.start_time}`)) / 60000) : null
+        const content: Anthropic.ContentBlockParam[] = []
+        const frames = (Array.isArray(body.frames) ? body.frames : []).slice(0, 8) as Json[]
+        let total = 0
+        for (const f of frames) {
+          const data = String(f.data ?? '')
+          total += data.length
+          if (!data || total > MAX_PDF) break
+          content.push({ type: 'text', text: `Fotograma en ${mmss(clampInt(f.t, 0, 36000, 0))}` })
+          content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })
+        }
+        content.push({ type: 'text', text: [
+          `Clase: ${cls.title}${cls.doctor ? `, con ${cls.doctor}` : ''}. Programa: ${prog?.name ?? ''}. Fecha de hoy ${today}.`,
+          `Duración del video: ${duration ? `${Math.round(duration / 60)} min` : 'desconocida'}${sched ? `; horario de la clase: ${sched} min` : ''}.`,
+          `Audio: volumen promedio ${audio.loudness_db ?? 'desconocido'} dBFS, ${audio.silence_pct}% del tiempo en silencio, ${audio.clipping_pct}% de muestras saturadas.`,
+          frames.length ? '' : 'No hay fotogramas.',
+          'Transcripción automática:', transcript,
+        ].filter(Boolean).join('\n') })
+        const r = (await withSearch(ai, 'class_review', content, 3)) as Json
+        const keys = ['cobertura', 'precision', 'evidencia', 'claridad', 'duracion', 'tecnica']
+        const criteria = keys.map((k) => {
+          const c = ((Array.isArray(r.criteria) ? r.criteria : []) as Json[]).find((x) => x.key === k)
+          return { key: k, score: clampInt(c?.score, 1, 10, 5), justification: s(c?.justification, 1500) }
+        })
+        const score = Math.round((criteria.reduce((a, c) => a + c.score, 0) / criteria.length) * 10) / 10
+        const report = {
+          objectives: (Array.isArray(r.objectives) ? r.objectives : []).slice(0, 8).map((x) => s(x, 400)),
+          criteria,
+          errors: ((Array.isArray(r.errors) ? r.errors : []) as Json[]).slice(0, 30).map((e) => ({ time: s(e.time, 8), text: s(e.text, 800), correction: s(e.correction, 800) })),
+          comments: ((Array.isArray(r.comments) ? r.comments : []) as Json[]).slice(0, 30).map((c) => ({ time: s(c.time, 8), kind: s(c.kind, 20), text: s(c.text, 800), suggestion: s(c.suggestion, 800) })),
+          summary: s(r.summary, 2000),
+          cited: r.cited,
+        }
+        const { error } = await admin.from('class_video_reviews').upsert({
+          version_id: vid, class_id: cls.id, program_id: cls.program_id, transcript: segs, duration_s: duration || null,
+          audio, report, score, requested_by: user.id, updated_at: new Date().toISOString(),
+        })
+        if (error) throw new UserError(/class_video_reviews/.test(error.message) ? 'Falta aplicar la migración de revisión de clases en Supabase' : error.message)
+        // El reporte es para los administradores; a quien presenta solo se le confirma.
+        return isAdmin ? { score, report } : { score: null, done: true }
       }
       case 'ocr': {
         const pdf = String(body.pdf ?? '')

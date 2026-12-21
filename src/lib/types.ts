@@ -617,3 +617,36 @@ export interface ClassVideoVersion {
   decided_by: string | null
   decided_at: string | null
 }
+
+export type CriterionKey = 'cobertura' | 'precision' | 'evidencia' | 'claridad' | 'duracion' | 'tecnica'
+export interface ClassReviewReport {
+  objectives: string[]
+  criteria: { key: CriterionKey; score: number; justification: string }[]
+  errors: { time: string; text: string; correction: string }[]
+  comments: { time: string; kind: 'fortaleza' | 'mejora' | 'error' | 'tecnica'; text: string; suggestion: string }[]
+  summary: string
+  cited?: { url: string; title: string }[]
+}
+export interface ClassVideoReview {
+  version_id: string
+  class_id: string
+  program_id: string
+  transcript: { t: number; text: string }[]
+  duration_s: number | null
+  audio: { loudness_db?: number | null; silence_pct?: number; clipping_pct?: number }
+  report: ClassReviewReport
+  score: number | null
+  requested_by: string | null
+  created_at: string
+  updated_at: string
+}
+export interface ClassVideoComment {
+  id: string
+  version_id: string
+  class_id: string
+  at_seconds: number | null
+  body: string
+  from_ai: boolean
+  created_by: string | null
+  created_at: string
+}

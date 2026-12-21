@@ -10,6 +10,7 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@supabase/supabase-js": "^2.45.0",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-collaboration": "^3.35.2",
