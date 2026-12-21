@@ -2,7 +2,7 @@ export type Role = 'residente' | 'coordinador'
 export type Gender = 'femenino' | 'masculino' | 'no_binario' | 'prefiero_no_decir'
 export type ProjectStatus = 'abierto' | 'en_curso' | 'cerrado'
 export type MemberStatus = 'invitado' | 'solicitado' | 'aceptado' | 'rechazado'
-export type ProjectPhase = 'idea' | 'protocolo' | 'comite' | 'recoleccion' | 'analisis' | 'redaccion' | 'envio' | 'revision' | 'publicado'
+export type ProjectPhase = 'pregunta' | 'literatura' | 'diseno' | 'protocolo' | 'comite' | 'recoleccion' | 'analisis' | 'redaccion' | 'envio' | 'publicado' | 'caso' | 'consentimiento'
 export type AgendaCategory = 'investigacion' | 'clase' | 'evolucion' | 'dia' | 'guardia'
 export type EventKind = 'clase' | 'sesion' | 'guardia' | 'examen' | 'investigacion' | 'reunion' | 'otro'
 export type VariableType = 'texto' | 'numero' | 'entero' | 'fecha' | 'si_no' | 'opcion' | 'multiple'
@@ -40,6 +40,110 @@ export interface Congress {
   abstract_deadline: string | null
   url: string | null
   confirmed: boolean
+  created_by?: string | null
+}
+
+export interface ResearchCall {
+  id: string
+  title: string
+  kind: 'convocatoria' | 'beca' | 'premio' | 'concurso' | 'curso' | 'otro'
+  organizer: string | null
+  deadline: string
+  event_date: string | null
+  url: string | null
+  notes: string
+  program_id: string | null
+  specialty_id: number | null
+  created_by: string | null
+  created_at: string
+}
+
+export interface ReadingQuestion { stem: string; options: string[]; answer_index: number; explanation: string; page: number }
+export interface ReadingStep { title: string; prompt: string; guide: string; page: number }
+export interface ReadingApplication { prompt: string; guide: string }
+export interface Reading {
+  id: string
+  program_id: string
+  title: string
+  authors: string
+  journal: string
+  year: number | null
+  doi: string | null
+  pmid: string | null
+  url: string | null
+  pdf_path: string | null
+  pages: number | null
+  design: string
+  note: string
+  due_date: string
+  status: 'borrador' | 'publicada'
+  questions: ReadingQuestion[]
+  appraisal: ReadingStep[]
+  application: ReadingApplication[]
+  published_at: string | null
+  created_by: string | null
+  created_at: string
+}
+export interface ReadingProgress {
+  reading_id: string
+  user_id: string
+  max_page: number
+  pct: number
+  started_at: string
+  read_at: string | null
+  answers: Record<string, number>
+  appraisal: Record<string, string>
+  application: Record<string, string>
+  key_points: string[]
+  completed_at: string | null
+  updated_at: string
+}
+export interface ReadingDoubt { id: string; reading_id: string; page: number | null; question: string; answer: string; pages: number[]; created_at: string }
+
+export interface ResearchTemplate {
+  id: string
+  program_id: string | null
+  stage: ProjectPhase | null
+  title: string
+  url: string
+  notes: string
+  created_by: string | null
+  created_at: string
+}
+
+export interface OverviewRow {
+  id: string
+  title: string
+  study_type: string | null
+  phase: ProjectPhase
+  status: ProjectStatus
+  color: string | null
+  blocker: string | null
+  created_at: string
+  last_activity_at: string | null
+  stall_weeks: number | null
+  target_date: string | null
+  admin_nudged_at: string | null
+  tasks_total: number
+  tasks_done: number
+  tasks_overdue: number
+  records: number
+  team: { id: string; name: string; order: number | null; role: string | null }[]
+  submission: string | null
+}
+
+export interface PortfolioItem {
+  id: string
+  user_id: string
+  kind: 'publicacion' | 'presentacion' | 'capitulo' | 'premio' | 'curso' | 'otro'
+  title: string
+  authors: string
+  venue: string
+  year: number | null
+  doi: string | null
+  url: string | null
+  notes: string
+  created_at: string
 }
 
 export interface Project {
@@ -60,6 +164,8 @@ export interface Project {
   target_date?: string | null
   blocker?: string | null
   follow_up_weeks?: number | null
+  stall_weeks?: number | null
+  last_activity_at?: string
   question?: string | null
   ref_style?: string | null
   created_by: string | null
@@ -157,7 +263,7 @@ export interface CalendarEvent {
 
 export interface ProjectMessage { id: string; project_id: string; user_id: string | null; body: string; created_at: string }
 
-export interface AdvisorThread { id: string; user_id: string; project_id: string | null; title: string; created_at: string; updated_at: string }
+export interface AdvisorThread { id: string; user_id: string; project_id: string | null; title: string; created_at: string; updated_at: string; stage?: string | null; kind?: 'libre' | 'atorado' | 'revision' | 'literatura' }
 export interface AdvisorMessage { id: string; thread_id: string; role: 'user' | 'assistant'; content: string; author_id: string | null; created_at: string }
 
 export type DocumentKind = 'carpeta' | 'documento' | 'hoja' | 'presentacion' | 'pdf' | 'enlace'
@@ -254,6 +360,19 @@ export interface Idea {
   shared: boolean
   proposal: IdeaProposal | null
   project_id: string | null
+  created_at: string
+  kind: 'idea' | 'caso' | 'pregunta'
+  topic: string | null
+  study_kind: string | null
+}
+
+export interface IdeaMember {
+  idea_id: string
+  user_id: string
+  status: 'solicitado' | 'aceptado'
+  author_order: number | null
+  role: string | null
+  note: string
   created_at: string
 }
 
@@ -352,8 +471,25 @@ export interface StudyPlan {
   start_date: string | null
   end_date: string | null
   source_text: string
+  copied_from?: string | null
+  copied_at?: string | null
   created_at: string
 }
+
+export interface PlanShare {
+  id: string
+  kind: 'envio' | 'solicitud'
+  plan_id: string | null
+  from_user: string
+  to_user: string
+  message: string
+  status: 'pendiente' | 'aceptada' | 'rechazada'
+  copy_plan_id: string | null
+  created_at: string
+  answered_at: string | null
+}
+
+export interface PlanPreview { title: string; description: string; start_date: string | null; end_date: string | null; topics: number; subtopics: number; months: number; sample: string[] }
 
 export interface StudyTopic {
   id: string
@@ -447,4 +583,114 @@ export interface Presentation {
   slides: Slide[]
   sources: { title: string; url: string }[]
   created_at: string
+}
+
+export type VideoStatus = 'pendiente' | 'revision' | 'correcciones' | 'aprobado' | 'publicado'
+
+export interface ClassVideo {
+  class_id: string
+  program_id: string
+  presenter_id: string | null
+  status: VideoStatus
+  version: number
+  published_url: string | null
+  published_at: string | null
+  decided_by: string | null
+  decided_at: string | null
+  feedback: string
+  coauthor_id: string | null
+  coauthor_name: string | null
+  updated_at: string
+}
+
+export interface ClassVideoVersion {
+  id: string
+  class_id: string
+  version: number
+  url: string
+  note: string
+  minutes: number | null
+  uploaded_by: string | null
+  created_at: string
+  decision: 'correcciones' | 'aprobado' | null
+  feedback: string
+  decided_by: string | null
+  decided_at: string | null
+}
+
+export type CriterionKey = 'cobertura' | 'precision' | 'evidencia' | 'claridad' | 'duracion' | 'tecnica'
+export interface ClassReviewReport {
+  objectives: string[]
+  criteria: { key: CriterionKey; score: number; justification: string }[]
+  errors: { time: string; text: string; correction: string }[]
+  comments: { time: string; kind: 'fortaleza' | 'mejora' | 'error' | 'tecnica'; text: string; suggestion: string }[]
+  summary: string
+  cited?: { url: string; title: string }[]
+}
+export interface ClassVideoReview {
+  version_id: string
+  class_id: string
+  program_id: string
+  transcript: { t: number; text: string }[]
+  duration_s: number | null
+  audio: { loudness_db?: number | null; silence_pct?: number; clipping_pct?: number }
+  report: ClassReviewReport
+  score: number | null
+  requested_by: string | null
+  created_at: string
+  updated_at: string
+}
+export interface ClassVideoComment {
+  id: string
+  version_id: string
+  class_id: string
+  at_seconds: number | null
+  body: string
+  from_ai: boolean
+  created_by: string | null
+  created_at: string
+}
+
+export type ExamStatus = 'borrador' | 'abierto' | 'cerrado'
+export interface Exam {
+  id: string
+  program_id: string
+  kind: 'clase' | 'mensual'
+  class_id: string | null
+  month: string | null
+  title: string
+  status: ExamStatus
+  n_questions: number
+  fast_s: number
+  slow_s: number
+  mode: 'bono' | 'competencia'
+  opened_at: string | null
+  closed_at: string | null
+  created_by: string | null
+  created_at: string
+}
+export interface ExamQuestion {
+  id: string
+  exam_id: string
+  objective_idx: number
+  objective: string
+  kind: 'opcion' | 'corta'
+  stem: string
+  options: string[]
+  answer_index: number | null
+  accepted: string[]
+  explanation: string
+  difficulty: 1 | 2 | 3
+  source_class: string | null
+  active: boolean
+}
+export interface ExamAttempt { id: string; exam_id: string; user_id: string; current: number; started_at: string; finished_at: string | null; focus_events: number; questions: unknown[] }
+/** Pregunta en curso, tal como la entrega exam_next (sin la respuesta). */
+export interface ExamLive { done: boolean; idx: number; total: number; kind: 'opcion' | 'corta'; stem: string; options: string[]; elapsed_ms: number; fast_s: number; slow_s: number }
+export interface ExamResultItem { idx: number; stem: string; kind: 'opcion' | 'corta'; correct: boolean; ms: number | null; points: number; answer: string | null; right: string | null; explanation: string; objective: string }
+export interface ExamMyResult { finished: boolean; closed?: boolean; current?: number; total?: number; score?: number; correct?: number; n?: number; total_ms?: number; mode?: 'bono' | 'competencia'; fast_s?: number; slow_s?: number; items?: ExamResultItem[] }
+export interface ExamResultRow {
+  user_id: string; full_name: string | null; started_at: string; finished_at: string | null; correct: number; n: number
+  total_ms: number; score: number; focus_events: number
+  answers: { idx: number; objective: string; objective_idx: number; difficulty: number; correct: boolean | null; ms: number | null; answer: string | null }[]
 }

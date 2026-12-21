@@ -3,7 +3,8 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { toggleTask } from '../../lib/data'
 import { useDirectory } from '../../lib/directory'
-import { PROJECT_PHASES, phaseLabel } from '../../lib/catalog'
+import { phaseLabel } from '../../lib/catalog'
+import { routeFor } from '../../lib/stages'
 import { currentPhaseFromTasks } from '../../lib/roadmap'
 import { addDays, daysUntil, isoDate, today } from '../../lib/format'
 import type { Member, Project, ProjectPhase, Task } from '../../lib/types'
@@ -60,9 +61,9 @@ export default function PlanTab({ project, manage, onProject, rev = 0 }: { proje
       const k = t.phase ?? ''
       m.set(k, [...(m.get(k) ?? []), t])
     }
-    const order = PROJECT_PHASES.map((p) => p.value as string)
+    const order = routeFor(project).map((s) => s.key as string)
     return [...m.entries()].sort((a, b) => (a[0] ? order.indexOf(a[0]) : 99) - (b[0] ? order.indexOf(b[0]) : 99))
-  }, [visible])
+  }, [visible, project.study_type])
 
   async function onToggle(t: Task) {
     const next = await toggleTask(t)
@@ -101,13 +102,13 @@ export default function PlanTab({ project, manage, onProject, rev = 0 }: { proje
   async function advance(phase: ProjectPhase) {
     const { data, error } = await supabase.from('projects').update({ phase }).eq('id', projectId).select().single()
     if (error) return toast('No se pudo guardar')
-    onProject(data as Project); toast('Fase actualizada')
+    onProject(data as Project); toast(`Avanzaron a ${phaseLabel(phase)}`)
   }
 
   if (!tasks) return <Skeleton h={70} n={4} />
   const done = tasks.filter((t) => t.done_at).length
-  const order = PROJECT_PHASES.map((p) => p.value)
-  const computed = currentPhaseFromTasks(tasks)
+  const order = routeFor(project).map((s) => s.key)
+  const computed = currentPhaseFromTasks(tasks, order)
   const suggest = manage && computed && order.indexOf(computed) > order.indexOf(project.phase) ? computed : null
   const todayCount = tasks.filter((t) => !t.done_at && (t.start_date ?? t.due_date) <= isoDate(today()) && (!t.assignee_id || t.assignee_id === profile?.id)).length
 
@@ -210,10 +211,10 @@ export default function PlanTab({ project, manage, onProject, rev = 0 }: { proje
                 {members.map((m) => <option key={m.user_id} value={m.user_id}>{name(m.user_id)}</option>)}
               </select>
             </Field>
-            <Field label="Fase">
+            <Field label="Etapa">
               <select className="select" value={editing.phase ?? ''} onChange={(e) => setEditing({ ...editing, phase: (e.target.value || null) as ProjectPhase | null })}>
-                <option value="">Sin fase</option>
-                {PROJECT_PHASES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                <option value="">Sin etapa</option>
+                {routeFor(project).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
               </select>
             </Field>
             <Field label="Color" full group>

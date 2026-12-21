@@ -5,6 +5,9 @@ import type { IdeaProposal } from './types'
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
+/** Cómo nació una discusión de proyecto (advisor_threads.kind). */
+export type AdvisorMode = 'libre' | 'atorado' | 'revision' | 'literatura'
+
 export type AdvisorEvent =
   | { type: 'thread'; id: string }
   | { type: 'delta'; text: string }
@@ -15,7 +18,7 @@ export type AdvisorEvent =
 
 /** Envía un mensaje a la Edge Function "asesor" y entrega los eventos SSE conforme llegan. */
 export function askAdvisor(
-  body: { message: string; thread_id?: string | null; project_id?: string | null; page?: string; topic_id?: string | null },
+  body: { message: string; thread_id?: string | null; project_id?: string | null; page?: string; topic_id?: string | null; stage?: string | null; mode?: AdvisorMode | null; stage_context?: string | null },
   onEvent: (e: AdvisorEvent) => void,
   signal?: AbortSignal,
 ) {

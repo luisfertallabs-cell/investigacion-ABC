@@ -9,6 +9,7 @@ import type { StudyPlan, StudySource } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
+import Rename from '../../components/Rename'
 
 interface Hit { source_id: string; title: string; page: number | null; content: string; rank: number }
 
@@ -116,6 +117,7 @@ export default function Sources() {
                 <VerifyBadge source={s} canVerify={s.user_id === profile?.id} onDone={load} />
                 <button className="btn quiet sm" onClick={() => setCards(s)}><Icon name="cards" />Tarjetas</button>
                 {s.topic_id && <Link className="btn quiet sm" to={`/estudio/tema/${s.topic_id}`}>Tema</Link>}
+                {s.user_id === profile?.id && <Rename table="study_sources" id={s.id} value={s.title} max={300} what="nombre de la fuente" className="icon-btn sm" onDone={load} />}
                 {s.user_id === profile?.id && <button className="icon-btn sm" aria-label="Eliminar" onClick={() => remove(s)}><Icon name="trash" /></button>}
               </div>
             </div>

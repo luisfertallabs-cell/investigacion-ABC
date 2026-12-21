@@ -8,6 +8,7 @@ import { TEMPLATES, buildDocument, type TemplateData, type TemplateId } from '..
 import type { DocumentKind, ExternalAuthor, Member, Project, ProjectDocument, Task, Variable } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../ui'
 import { Icon } from '../Icon'
+import Rename from '../Rename'
 
 const KIND_LABEL: Record<DocumentKind, string> = {
   carpeta: 'Carpeta', documento: 'Documento', hoja: 'Hoja de cálculo', presentacion: 'Presentación', pdf: 'PDF', enlace: 'Enlace',
@@ -258,6 +259,7 @@ export default function DocumentsTab({ project, manage, onProject }: { project: 
                 <div className="strong clamp">{d.title}</div>
                 <div className="small muted">{[KIND_LABEL[d.kind], name(d.created_by), fmtDate(d.created_at.slice(0, 10))].filter(Boolean).join(', ')}</div>
               </a>
+              {(manage || d.created_by === profile?.id) && <Rename table="project_documents" id={d.id} value={d.title} what="nombre del documento" onDone={load} />}
               {(manage || d.created_by === profile?.id) && (
                 <button className="icon-btn" onClick={() => remove(d)} aria-label="Quitar"><Icon name="x" /></button>
               )}

@@ -20,7 +20,7 @@ export interface DocRow {
   updated_by: string | null
 }
 
-const KIND_FOR: Record<TemplateId, string> = { protocolo: 'protocolo', resumen: 'resumen', articulo: 'articulo', blanco: 'documento' }
+const KIND_FOR: Record<TemplateId, string> = { protocolo: 'protocolo', resumen: 'resumen', articulo: 'articulo', consentimiento: 'documento', recoleccion: 'documento', carta: 'documento', blanco: 'documento' }
 export const DOC_KIND_LABEL: Record<string, string> = {
   documento: 'Documento', protocolo: 'Protocolo', resumen: 'Resumen', articulo: 'Artículo', tesis: 'Tesis', otro: 'Otro',
 }
@@ -95,7 +95,7 @@ export default function DocsList({ projectId: fixedProject, programId, refStyle,
       seed = `<h1>${creating.title.replace(/</g, '&lt;')}</h1><p></p>`
     }
     // Lugar para la bibliografía al final.
-    if (creating.template !== 'blanco' || projectId) seed = seed.replace(/<h2>Referencias<\/h2>(<p[^>]*>.*?<\/p>)?/, '') + '<h2>Referencias</h2><div data-bibliography=""></div>'
+    if (['protocolo', 'resumen', 'articulo'].includes(creating.template) || (creating.template === 'blanco' && projectId)) seed = seed.replace(/<h2>Referencias<\/h2>(<p[^>]*>.*?<\/p>)?/, '') + '<h2>Referencias</h2><div data-bibliography=""></div>'
     const { data, error } = await supabase.from('docs').insert({
       title: creating.title.trim() || 'Documento sin título',
       kind: KIND_FOR[creating.template],

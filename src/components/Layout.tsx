@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Icon } from './Icon'
 import { TimerPill } from './study/Motivation'
@@ -8,7 +8,9 @@ import { supabase } from '../lib/supabase'
 import { initials } from '../lib/format'
 import { usePresence } from '../lib/presence'
 import { useNotifications } from '../lib/notifications'
+import { usePrograms } from '../lib/programs'
 import AssistantDrawer from './AssistantDrawer'
+import Badger, { type BadgerHandle } from './Badger'
 
 type Space = 'estudio' | 'investigacion'
 interface Item { to: string; icon: string; label: string; end?: boolean; count?: number }
@@ -19,7 +21,7 @@ const STUDY: Item[] = [
   { to: '/estudio/sistemas', icon: 'compass', label: 'Por sistemas' },
   { to: '/estudio/fuentes', icon: 'layers', label: 'Fuentes' },
 ]
-const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos|avisos)/
+const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos|avisos|portafolio|panel-investigacion|lecturas)/
 
 /** Estructura: barra lateral oscura con las dos ventanas (Estudio e Investigación) y lo general. */
 export default function Layout({ children }: { children: ReactNode }) {
@@ -29,6 +31,10 @@ export default function Layout({ children }: { children: ReactNode }) {
   const location = useLocation()
   const [invites, setInvites] = useState(0)
   const [creating, setCreating] = useState(false)
+  const brand = useRef<BadgerHandle>(null)
+  const { items: programs } = usePrograms(profile?.id)
+  const oversees = isCoordinator || (programs ?? []).some((p) => p.my?.role === 'admin' && p.my.status === 'aceptado')
+  const mobileBrand = useRef<BadgerHandle>(null)
   const path = location.pathname
   const current: Space | null = path.startsWith('/estudio') ? 'estudio' : RESEARCH_PATHS.test(path) ? 'investigacion' : null
   const [space, setSpace] = useState<Space>(() => (localStorage.getItem('ventana') as Space) || 'investigacion')
@@ -50,9 +56,12 @@ export default function Layout({ children }: { children: ReactNode }) {
     { to: '/avisos', icon: 'bell', label: 'Avisos', count: notices },
     { to: '/seguimiento', icon: 'pulse', label: 'Seguimiento' },
     { to: '/tareas', icon: 'tasks', label: 'Tareas' },
+    { to: '/lecturas', icon: 'book', label: 'Lecturas' },
     { to: '/referencias', icon: 'quote', label: 'Referencias' },
     { to: '/documentos', icon: 'doc', label: 'Documentos' },
     { to: '/congresos', icon: 'calendar', label: 'Congresos' },
+    { to: '/portafolio', icon: 'star', label: 'Portafolio' },
+    ...(oversees ? [{ to: '/panel-investigacion', icon: 'pulse', label: 'Panel' }] : []),
   ]
   const general: Item[] = [
     { to: '/', icon: 'home', label: 'Inicio', end: true },
@@ -76,8 +85,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <Link to="/" className="brand">
-          <img src="./sara.svg" alt="" />
+        <Link to="/" className="brand" aria-label="SARA, ir a Inicio" onClick={() => brand.current?.react()}>
+          <Badger ref={brand} size={52} />
           <span>SARA<small>Sistema de Aprendizaje para Residentes del ABC</small></span>
         </Link>
         <div className="switch" role="tablist" aria-label="Ventana">
@@ -103,7 +112,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <main className="main">
         <div className="mobile-top">
-          <span className="mobile-brand"><img src="./sara.svg" alt="" />SARA</span>
+          <Link to="/" className="mobile-brand" aria-label="SARA, ir a Inicio" onClick={() => mobileBrand.current?.react()}><Badger ref={mobileBrand} size={42} />SARA</Link>
           <div className="row" style={{ gap: 2 }}>
             <TimerPill compact />
             <NavLink to="/avisos" className="icon-btn badge-host" aria-label="Avisos"><Icon name="bell" />{!!notices && <span className="count">{notices}</span>}</NavLink>

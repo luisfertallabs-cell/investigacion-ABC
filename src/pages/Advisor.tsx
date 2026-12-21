@@ -7,6 +7,7 @@ import type { AdvisorThread } from '../lib/types'
 import AdvisorChat from '../components/advisor/AdvisorChat'
 import ResearchTools from '../components/advisor/ResearchTools'
 import { Icon } from '../components/Icon'
+import Rename from '../components/Rename'
 
 type View = 'asesor' | 'herramientas'
 
@@ -56,6 +57,7 @@ export default function Advisor() {
                   <div className="thread-title">{t.title}</div>
                   <div className="tiny muted">{fmtShort(t.updated_at.slice(0, 10))}</div>
                 </div>
+                <Rename table="advisor_threads" id={t.id} value={t.title} max={120} what="nombre de la conversación" onDone={load} />
                 <button className="icon-btn" onClick={(e) => { e.stopPropagation(); remove(t) }} aria-label="Eliminar"><Icon name="trash" size={15} /></button>
               </div>
             ))}

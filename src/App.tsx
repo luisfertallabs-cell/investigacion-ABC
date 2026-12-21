@@ -36,10 +36,16 @@ const Messages = lazy(() => import('./pages/Messages'))
 const Notices = lazy(() => import('./pages/Notices'))
 const DocEditor = lazy(() => import('./pages/DocEditor'))
 const Trash = lazy(() => import('./pages/Trash'))
+const Portfolio = lazy(() => import('./pages/Portfolio'))
+const ResearchPanel = lazy(() => import('./pages/ResearchPanel'))
+const Readings = lazy(() => import('./pages/Readings'))
+const ReadingView = lazy(() => import('./pages/ReadingView'))
+const ExamView = lazy(() => import('./pages/ExamView'))
 import { PresenceProvider } from './lib/presence'
 import { AssistantProvider } from './lib/assistant'
 import { NotificationsProvider } from './lib/notifications'
 import { StudyTimerProvider } from './lib/studyTime'
+import Badger from './components/Badger'
 
 export default function App() {
   const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
@@ -47,7 +53,7 @@ export default function App() {
 
   if (!isConfigured) return <Setup />
   if (!dbReady) return <Setup database />
-  if (loading) return <div className="splash"><img src="./sara.svg" alt="" /></div>
+  if (loading) return <div className="splash"><Badger size={112} /></div>
   if (recovering) return <UpdatePassword />
 
   if (!session) {
@@ -61,7 +67,7 @@ export default function App() {
     )
   }
 
-  if (!profile) return <div className="splash"><img src="./sara.svg" alt="" /></div>
+  if (!profile) return <div className="splash"><Badger size={112} /></div>
   if (!profile.full_name || !profile.specialty_id || !profile.birth_date || !profile.gender) return <Onboarding />
 
   return (
@@ -101,6 +107,11 @@ export default function App() {
         <Route path="/comunidad/:id" element={<ProgramDetail />} />
         <Route path="/mensajes" element={<Messages />} />
         <Route path="/eliminados" element={<Trash />} />
+        <Route path="/portafolio" element={<Portfolio />} />
+        <Route path="/panel-investigacion" element={<ResearchPanel />} />
+        <Route path="/lecturas" element={<Readings />} />
+        <Route path="/lecturas/:id" element={<ReadingView />} />
+        <Route path="/examen/:id" element={<ExamView />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>

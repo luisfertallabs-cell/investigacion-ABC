@@ -16,8 +16,9 @@ function marksOf(ts: Task[]): GanttMark[] {
 }
 
 const PHASE_COLORS: Record<ProjectPhase, string> = {
-  idea: '#2a78d6', protocolo: '#eb6834', comite: '#c2417a', recoleccion: '#1baf7a', analisis: '#b08a3e',
-  redaccion: '#7a5af5', envio: '#138a8a', revision: '#55657a', publicado: '#2f8f5b',
+  pregunta: '#2a78d6', literatura: '#3a6ab8', diseno: '#55657a', protocolo: '#eb6834', comite: '#c2417a',
+  recoleccion: '#1baf7a', analisis: '#b08a3e', redaccion: '#7a5af5', envio: '#138a8a', publicado: '#2f8f5b',
+  caso: '#2a78d6', consentimiento: '#c2417a',
 }
 export const phaseColor = (p: ProjectPhase | null | undefined) => (p ? PHASE_COLORS[p] : '#0072ce')
 

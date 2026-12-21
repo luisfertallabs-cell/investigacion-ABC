@@ -7,13 +7,15 @@ import { useDirectory } from '../lib/directory'
 import { proposeIdea } from '../lib/advisor'
 import { buildRoadmap, phasesFromProposal, phasesFromType, studyType, typicalEnd, type PlanPhase, type StudyKey } from '../lib/roadmap'
 import { addDays, daysUntil, fmtDate, isoDate, parseDate, today } from '../lib/format'
-import type { Congress, Idea, IdeaProposal, Project } from '../lib/types'
+import type { Congress, Idea, IdeaMember, IdeaProposal, Project } from '../lib/types'
+import { IDEA_STUDY_KINDS } from '../lib/catalog'
 import { ColorPicker, Field, Segmented, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import ProposalView from '../components/ProposalView'
 import { Feasibility, PhaseAssign, RoadmapPreview, StudyPicker, insertRoadmap } from '../components/project/Roadmap'
 import { Linkify } from '../components/TaskItem'
 import CaptureTools, { appendText } from '../components/capture/CaptureTools'
+import { firstStage } from '../lib/stages'
 
 const STEPS = ['Idea', 'Diseño', 'Meta', 'Equipo', 'Ruta']
 
@@ -49,6 +51,8 @@ export default function ProjectWizard() {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(true)
   const [myRole, setMyRole] = useState<'primer' | 'coautor'>('primer')
+  // Autores ya acordados en el banco de ideas: entran con su orden y rol.
+  const [ideaAuthors, setIdeaAuthors] = useState<IdeaMember[]>([])
 
   useEffect(() => {
     if (!profile) return
@@ -61,6 +65,18 @@ export default function ProjectWizard() {
         if (!i) return
         setIdeaId(i.id); setTitle(i.proposal?.title || i.title); setSummary(i.description)
         if (i.proposal) applyProposal(i.proposal)
+        else {
+          const k = IDEA_STUDY_KINDS.find((x) => x.value === i.study_kind)?.study as StudyKey | undefined
+          if (k) { setKey(k); setPhases(phasesFromType(k, profile.id)) }
+        }
+        supabase.from('idea_members').select('*').eq('idea_id', i.id).eq('status', 'aceptado').then(({ data: ms }) => {
+          const all = (ms as IdeaMember[] | null) ?? []
+          const mine = all.find((m) => m.user_id === profile.id)
+          const others = all.filter((m) => m.user_id !== profile.id)
+          setIdeaAuthors(all)
+          if (others.length) setInvite(others.map((m) => m.user_id))
+          if (mine?.author_order && mine.author_order !== 1) setMyRole('coautor')
+        })
       })
     }
   }, [profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -123,16 +139,22 @@ export default function ProjectWizard() {
     const s = studyType(key)!
     const { data, error } = await supabase.from('projects').insert({
       title: title.trim(), summary: summary.trim(), design: s.design || null, specialty_id: Number(area) || null,
-      congress_id: goal === 'congreso' ? congressId || null : null, status: open ? 'abierto' : 'en_curso', phase: 'idea', color,
+      congress_id: goal === 'congreso' ? congressId || null : null, status: open ? 'abierto' : 'en_curso', phase: firstStage(key), color,
       study_type: key, start_date: start, target_date: end, question: proposal?.question?.slice(0, 1000) || null,
     }).select().single()
     if (error || !data) { setBusy(false); return toast(error?.message ?? 'No se pudo crear') }
     const pid = (data as Project).id
+    const fromIdea = (u: string) => ideaAuthors.find((m) => m.user_id === u)
+    const myIdea = fromIdea(profile.id)
     if (myRole === 'coautor' && !isCoordinator) {
-      await supabase.from('project_members').update({ author_order: 2, role: 'Coautor' }).eq('project_id', pid).eq('user_id', profile.id)
+      const order = myIdea?.author_order && myIdea.author_order !== 1 ? myIdea.author_order : 2
+      await supabase.from('project_members').update({ author_order: order, role: myIdea?.role || 'Coautor' }).eq('project_id', pid).eq('user_id', profile.id)
     }
     if (invite.length) {
-      const r = await supabase.from('project_members').insert(invite.map((user_id) => ({ project_id: pid, user_id, status: 'invitado' })))
+      const r = await supabase.from('project_members').insert(invite.map((user_id) => {
+        const m = fromIdea(user_id)
+        return { project_id: pid, user_id, status: 'invitado', author_order: m?.author_order ?? null, role: m?.role ?? null }
+      }))
       if (r.error) toast(r.error.message)
     }
     const err = await insertRoadmap(pid, drafts)
@@ -268,6 +290,9 @@ export default function ProjectWizard() {
               <Field label="Tu papel en el trabajo" hint="El primer autor invita, acepta solicitudes, asigna autoría y sube pendientes. Como creador, también administras el proyecto aunque seas coautor." group>
                 <Segmented value={myRole} onChange={setMyRole} options={[{ value: 'primer', label: 'Primer autor' }, { value: 'coautor', label: 'Coautor' }]} />
               </Field>
+            )}
+            {ideaAuthors.length > 1 && (
+              <p className="small">Los coautores de la idea ya van seleccionados con el orden de autoría que acordaron; al aceptar la invitación conservan su lugar.</p>
             )}
             <p className="small muted">Invita a tus compañeros: les llega la invitación en Avisos y al aceptar ven el proyecto y sus pendientes. Puedes invitar a más después.</p>
             <div className="row wrap" style={{ gap: 10 }}>

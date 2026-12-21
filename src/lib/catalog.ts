@@ -1,3 +1,4 @@
+import { stageLabel } from './stages'
 import type { AgendaCategory, EventKind, Gender, MemberStatus, ProjectPhase, ProjectStatus, VariableType } from './types'
 import { addDays, isoDate, today } from './format'
 
@@ -35,19 +36,8 @@ export const COLORS: { value: string; label: string }[] = [
   { value: '#55657A', label: 'Grafito' },
 ]
 
-export const PROJECT_PHASES: { value: ProjectPhase; label: string }[] = [
-  { value: 'idea', label: 'Idea' },
-  { value: 'protocolo', label: 'Protocolo' },
-  { value: 'comite', label: 'Comité de ética' },
-  { value: 'recoleccion', label: 'Recolección' },
-  { value: 'analisis', label: 'Análisis' },
-  { value: 'redaccion', label: 'Redacción' },
-  { value: 'envio', label: 'Envío' },
-  { value: 'revision', label: 'Revisión por pares' },
-  { value: 'publicado', label: 'Publicado' },
-]
-
-export const phaseLabel = (p: ProjectPhase | null | undefined) => PROJECT_PHASES.find((x) => x.value === p)?.label ?? ''
+/** Nombre de la etapa (ver src/lib/stages.ts). */
+export const phaseLabel = (p: ProjectPhase | null | undefined) => stageLabel(p)
 
 // Sugerencias; el coordinador puede escribir cualquier rol.
 export const MEMBER_ROLES = [
@@ -160,3 +150,37 @@ export function defaultPlan(deadline: string) {
     return { title: p.title, description: p.description, due_date: isoDate(due), position: i }
   })
 }
+
+// Banco de ideas: qué se publica, tema quirúrgico y tipo de estudio (migración 16).
+export const IDEA_KINDS = [
+  { value: 'idea', label: 'Idea' },
+  { value: 'caso', label: 'Caso interesante' },
+  { value: 'pregunta', label: 'Pregunta clínica' },
+] as const
+export const IDEA_TOPICS = [
+  { value: 'colorrectal', label: 'Colorrectal' },
+  { value: 'hpb', label: 'Hepatopancreatobiliar' },
+  { value: 'vascular', label: 'Vascular' },
+  { value: 'trauma', label: 'Trauma' },
+  { value: 'pared', label: 'Pared abdominal' },
+  { value: 'bariatrica', label: 'Bariátrica' },
+  { value: 'endocrina', label: 'Endocrina' },
+  { value: 'mama', label: 'Mama' },
+  { value: 'esofago', label: 'Esófago y estómago' },
+  { value: 'oncologia', label: 'Oncología quirúrgica' },
+  { value: 'urgencias', label: 'Urgencias' },
+  { value: 'educacion', label: 'Educación quirúrgica' },
+  { value: 'otro', label: 'Otro' },
+] as const
+export const IDEA_STUDY_KINDS = [
+  { value: 'caso_clinico', label: 'Caso clínico', study: 'rc' },
+  { value: 'serie_casos', label: 'Serie de casos', study: 'sc' },
+  { value: 'retrospectivo', label: 'Retrospectivo', study: 'cr' },
+  { value: 'prospectivo', label: 'Prospectivo', study: 'pp' },
+  { value: 'revision', label: 'Revisión', study: 'rs' },
+  { value: 'otro', label: 'Otro', study: 'otro' },
+] as const
+export type IdeaKind = (typeof IDEA_KINDS)[number]['value']
+export type IdeaTopic = (typeof IDEA_TOPICS)[number]['value']
+export type IdeaStudyKind = (typeof IDEA_STUDY_KINDS)[number]['value']
+export const ideaLabel = <T extends { value: string; label: string }>(list: readonly T[], v: string | null | undefined) => list.find((x) => x.value === v)?.label ?? ''

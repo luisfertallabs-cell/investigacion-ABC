@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { canManage, requestJoin, setMemberStatus } from '../lib/data'
-import { PROJECT_PHASES, PROJECT_STATUS } from '../lib/catalog'
+import { PROJECT_STATUS } from '../lib/catalog'
+import { itemKey, routeFor, routeProgress, stageIndex } from '../lib/stages'
 import { fmtDate, fmtRange } from '../lib/format'
 import type { Congress, Member, Project, ProjectPhase, Variable } from '../lib/types'
 import { Deadline, Skeleton, useToast } from '../components/ui'
@@ -20,11 +21,14 @@ import SubmissionsTab from '../components/project/SubmissionsTab'
 import { studyType } from '../lib/roadmap'
 import RefManager from '../components/refs/RefManager'
 import ProjectPulse from '../components/project/ProjectPulse'
+import Celebration from '../components/project/Celebration'
+import StagesTab, { useChecklist, type Mark } from '../components/project/StagesTab'
 import DocsList from '../components/docs/DocsList'
 import { useProjectLive } from '../lib/notifications'
 
-type Tab = 'plan' | 'seguimiento' | 'datos' | 'variables' | 'equipo' | 'envios' | 'referencias' | 'documentos' | 'mensajes' | 'asesor'
+type Tab = 'etapas' | 'plan' | 'seguimiento' | 'datos' | 'variables' | 'equipo' | 'envios' | 'referencias' | 'documentos' | 'mensajes' | 'asesor'
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'etapas', label: 'Etapas' },
   { id: 'plan', label: 'Plan' },
   { id: 'seguimiento', label: 'Seguimiento' },
   { id: 'datos', label: 'Base de datos' },
@@ -48,8 +52,9 @@ export default function ProjectDetail() {
   const [membership, setMembership] = useState<Member | null>(null)
   const [variables, setVariables] = useState<Variable[]>([])
   const [loading, setLoading] = useState(true)
+  const checklist = useChecklist(id, !loading && !!project)
   const [rev, setRev] = useState(0)
-  const tab = (params.get('tab') as Tab) || 'plan'
+  const tab = (params.get('tab') as Tab) || 'etapas'
 
   const loadVariables = useCallback(async () => {
     const { data } = await supabase.from('project_variables').select('*').eq('project_id', id).order('position')
@@ -84,7 +89,6 @@ export default function ProjectDetail() {
   const isMember = membership?.status === 'aceptado'
   const manage = canManage(project, profile.id, isCoordinator, membership)
   const full = manage || isMember
-  const phaseIndex = PROJECT_PHASES.findIndex((p) => p.value === project.phase)
 
   async function respond(status: 'aceptado' | 'rechazado') {
     const { error } = await setMemberStatus(id, profile!.id, status)
@@ -101,13 +105,7 @@ export default function ProjectDetail() {
     load()
   }
 
-  async function setPhase(phase: ProjectPhase) {
-    if (!manage || phase === project!.phase) return
-    const { error } = await supabase.from('projects').update({ phase }).eq('id', id)
-    if (error) return toast('No se pudo guardar')
-    setProject({ ...project!, phase })
-    toast('Fase actualizada')
-  }
+  const openStage = (k: ProjectPhase) => setParams({ tab: 'etapas', etapa: k }, { replace: true })
 
   async function cancelRequest() {
     await supabase.from('project_members').delete().eq('project_id', id).eq('user_id', profile!.id)
@@ -131,6 +129,7 @@ export default function ProjectDetail() {
         {manage && <Link to={`/proyectos/${id}/editar`} className="btn ghost"><Icon name="edit" />Editar</Link>}
       </div>
 
+      {full && <Celebration project={project} rev={rev} />}
       <div className={full ? 'grid two detail-top' : 'stack'} style={{ marginBottom: 28 }}>
         {(project.summary || project.question) && (
           <div className="card flat stack" style={{ gap: 12 }}>
@@ -168,28 +167,7 @@ export default function ProjectDetail() {
         )}
       </div>
 
-      <div className="phases card flat" style={{ marginBottom: 28 }}>
-        <div className="row" style={{ marginBottom: 12 }}>
-          <span className="tiny muted">Fase del proyecto</span>
-          <span className="spacer" />
-          <span className="small strong">{PROJECT_PHASES[phaseIndex]?.label}</span>
-        </div>
-        <div className="phase-track" role="list">
-          {PROJECT_PHASES.map((p, i) => (
-            <button
-              key={p.value}
-              role="listitem"
-              className={`phase${i < phaseIndex ? ' past' : ''}${i === phaseIndex ? ' now' : ''}`}
-              onClick={() => setPhase(p.value)}
-              disabled={!manage}
-              title={manage ? `Cambiar a ${p.label}` : p.label}
-            >
-              <i />
-              <span>{p.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <StageTrack marks={checklist[0]} project={project} full={full} onOpen={full ? openStage : undefined} />
 
       {!full && (
         <div className="card row wrap" style={{ marginBottom: 28 }}>
@@ -218,6 +196,7 @@ export default function ProjectDetail() {
             ))}
           </div>
           <div className="page" key={tab}>
+            {tab === 'etapas' && <StagesTab checklist={checklist} project={project} manage={manage} onProject={setProject} selected={(params.get('etapa') as ProjectPhase | null) ?? null} onSelect={openStage} />}
             {tab === 'plan' && <PlanTab project={project} manage={manage} onProject={setProject} rev={rev} />}
             {tab === 'seguimiento' && <FollowTab project={project} manage={manage} onProject={setProject} rev={rev} />}
             {tab === 'envios' && <SubmissionsTab projectId={id} manage={manage} />}
@@ -239,10 +218,45 @@ export default function ProjectDetail() {
               </>
             )}
             {tab === 'mensajes' && <MessagesTab projectId={id} manage={manage} />}
-            {tab === 'asesor' && <AdvisorTab projectId={id} />}
+            {tab === 'asesor' && <AdvisorTab project={project} />}
           </div>
         </>
       )}
     </>
+  )
+}
+
+/** Ruta del proyecto con el avance del equipo; cada etapa abre su guía. */
+function StageTrack({ marks, project, full, onOpen }: { marks: Mark[] | null; project: Project; full: boolean; onOpen?: (k: ProjectPhase) => void }) {
+  const route = routeFor(project)
+  const now = stageIndex(project)
+  const done = new Set((marks ?? []).map((m) => m.item))
+  const pct = routeProgress(project, done)
+  const cur = route[now]
+  const part = cur ? cur.items.filter((it) => done.has(itemKey(cur.key, it.key))).length / cur.items.length : 0
+  return (
+    <div className="phases card flat" style={{ marginBottom: 28 }}>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <span className="tiny muted">{route.length === 10 ? 'Ruta del proyecto' : 'Ruta de reporte de caso'}</span>
+        <span className="spacer" />
+        <span className="small strong">{cur?.label}{full ? `, ${pct} %` : ''}</span>
+      </div>
+      <div className="phase-track" role="list" style={{ gridTemplateColumns: `repeat(${route.length}, minmax(0, 1fr))` }}>
+        {route.map((s, i) => (
+          <button
+            key={s.key}
+            type="button"
+            role="listitem"
+            className={`phase${i < now ? ' past' : ''}${i === now ? ' now' : ''}`}
+            onClick={() => onOpen?.(s.key)}
+            disabled={!onOpen}
+            title={s.label}
+          >
+            <i>{i === now && full && <b style={{ width: `${Math.round(part * 100)}%` }} />}</i>
+            <span>{s.short}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }

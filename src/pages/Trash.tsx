@@ -11,13 +11,13 @@ const KIND: Record<string, string> = {
   advisor_threads: 'Conversación', patients: 'Paciente', clinical_notes: 'Nota clínica', ideas: 'Idea', programs: 'Programa',
   program_members: 'Integrante del programa', direct_messages: 'Mensaje', shared_docs: 'Enlace de Google', study_plans: 'Plan de estudio',
   study_topics: 'Tema', study_sources: 'Fuente', flashcards: 'Tarjeta', quizzes: 'Evaluación', presentations: 'Presentación',
-  refs: 'Referencia', docs: 'Documento', congresses: 'Congreso',
+  refs: 'Referencia', docs: 'Documento', congresses: 'Congreso', exams: 'Examen', program_classes: 'Clase',
 }
 const ICON: Record<string, string> = {
   projects: 'folder', project_tasks: 'tasks', agenda_items: 'agenda', records: 'database', docs: 'doc', refs: 'quote', study_plans: 'book',
   study_topics: 'book', flashcards: 'cards', quizzes: 'quiz', presentations: 'slides', patients: 'clipboard', clinical_notes: 'clipboard',
   ideas: 'bulb', programs: 'users', groups: 'users', calendar_events: 'calendar', congresses: 'calendar', direct_messages: 'message',
-  project_messages: 'chat', advisor_threads: 'ask', study_sources: 'layers', submissions: 'send',
+  project_messages: 'chat', advisor_threads: 'ask', study_sources: 'layers', submissions: 'send', exams: 'quiz',
 }
 
 interface Batch { batch: number; deleted_at: string; items: { t: string; label: string }[]; dependents: number }

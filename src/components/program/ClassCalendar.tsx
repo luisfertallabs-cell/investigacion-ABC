@@ -4,9 +4,12 @@ import { fileToBase64, ia } from '../../lib/ia'
 import { extractFile } from '../../lib/extract'
 import { canTeach, distributeClasses, type ClassPerson } from '../../lib/programs'
 import { fmtDate } from '../../lib/format'
-import type { ProgramAvailability, ProgramClass } from '../../lib/types'
+import type { ClassVideo, ProgramAvailability, ProgramClass } from '../../lib/types'
 import { Field, Modal, useToast } from '../ui'
 import { Icon } from '../Icon'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ClassVideoModal, VideoChip } from './ClassVideo'
+import { countdown } from '../../lib/classVideos'
 
 export interface TeachPerson extends ClassPerson { name: string }
 type Draft = Omit<ProgramClass, 'id' | 'program_id' | 'created_by' | 'created_at'> & { id?: string; include: boolean }
@@ -23,12 +26,38 @@ export default function ClassCalendar({ programId, admin, me, people, busy }: { 
   const [classes, setClasses] = useState<ProgramClass[]>([])
   const [importing, setImporting] = useState(false)
   const [editing, setEditing] = useState<Partial<ProgramClass> | null>(null)
+  const [videos, setVideos] = useState<Map<string, ClassVideo>>(new Map())
+  const [exams, setExams] = useState<Map<string, { id: string; done: boolean }>>(new Map())
+  const [params, setParams] = useSearchParams()
+  const open = params.get('video')
+  const setOpen = (id: string | null) => { const p = new URLSearchParams(params); if (id) p.set('video', id); else p.delete('video'); setParams(p, { replace: true }) }
 
   const load = async () => {
-    const { data } = await supabase.from('program_classes').select('*').eq('program_id', programId).order('class_date').order('start_time')
+    const [{ data }, { data: vs }] = await Promise.all([
+      supabase.from('program_classes').select('*').eq('program_id', programId).order('class_date').order('start_time'),
+      supabase.from('class_videos').select('*').eq('program_id', programId),
+    ])
     setClasses((data as ProgramClass[]) ?? [])
+    setVideos(new Map(((vs as ClassVideo[]) ?? []).map((v) => [v.class_id, v])))
+    // Exámenes abiertos que la persona aún no termina (sin la migración del examen, nada).
+    if (!admin) {
+      const { data: ex } = await supabase.from('exams').select('id, class_id, status, exam_attempts(finished_at, user_id)').eq('program_id', programId).eq('status', 'abierto')
+      const rows = (ex ?? []) as { id: string; class_id: string | null; exam_attempts: { finished_at: string | null; user_id: string }[] }[]
+      setExams(new Map(rows.filter((x) => x.class_id).map((x) => [x.class_id!, { id: x.id, done: x.exam_attempts.some((a) => a.user_id === me && a.finished_at) }])))
+    }
   }
   useEffect(() => { load() }, [programId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const ch = supabase.channel(`class_videos:${programId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'class_videos', filter: `program_id=eq.${programId}` }, () => load())
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [programId]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Si el aviso trae una clase de otro mes, se abre ese mes.
+  useEffect(() => { const c = classes.find((x) => x.id === open); if (c && !c.class_date.startsWith(month)) setMonth(c.class_date.slice(0, 7)) }, [open, classes.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const openClass = classes.find((c) => c.id === open)
+  const overdue = admin ? classes.filter((c) => c.presenter_id && (videos.get(c.id)?.status ?? 'pendiente') === 'pendiente' && c.class_date >= new Date().toISOString().slice(0, 10) && countdown(c.class_date).tone === 'late') : []
+  const toReview = admin ? classes.filter((c) => videos.get(c.id)?.status === 'revision') : []
 
   const name = (id: string | null) => people.find((p) => p.id === id)?.name ?? ''
   const list = classes.filter((c) => c.class_date.startsWith(month))
@@ -73,9 +102,35 @@ export default function ClassCalendar({ programId, admin, me, people, busy }: { 
       {mine.length > 0 && (
         <section className="card">
           <div className="eyebrow" style={{ marginBottom: 8 }}>Te toca presentar</div>
-          {mine.slice(0, 4).map((c) => (
+          {mine.slice(0, 4).map((c) => {
+            const st = videos.get(c.id)?.status ?? 'pendiente'
+            return (
+              <div key={c.id} className="list-row flat">
+                <span style={{ flex: 1, minWidth: 0 }}><b>{c.title}</b><span className="tiny muted"> {fmtDate(c.class_date, { weekday: 'short', day: 'numeric', month: 'short' })}{c.start_time ? `, ${hhmm(c.start_time)}` : ''}{c.doctor ? `, con ${c.doctor}` : ''}</span></span>
+                <VideoChip cls={c} video={videos.get(c.id)} />
+                <button className={`btn sm ${st === 'pendiente' || st === 'correcciones' ? 'primary' : 'ghost'}`} onClick={() => setOpen(c.id)}>
+                  {st === 'pendiente' ? <><Icon name="upload" />Subir video</> : st === 'correcciones' ? <><Icon name="upload" />Subir corrección</> : 'Ver video'}
+                </button>
+              </div>
+            )
+          })}
+        </section>
+      )}
+
+      {(toReview.length > 0 || overdue.length > 0) && (
+        <section className="card">
+          <div className="eyebrow" style={{ marginBottom: 8 }}>Videos de clase</div>
+          {toReview.map((c) => (
             <div key={c.id} className="list-row flat">
-              <span><b>{c.title}</b><span className="tiny muted"> {fmtDate(c.class_date, { weekday: 'short', day: 'numeric', month: 'short' })}{c.start_time ? `, ${hhmm(c.start_time)}` : ''}{c.doctor ? `, con ${c.doctor}` : ''}</span></span>
+              <span style={{ flex: 1, minWidth: 0 }}><b>{c.title}</b><span className="tiny muted"> {name(c.presenter_id)}, versión {videos.get(c.id)?.version}</span></span>
+              <span className="chip brand">En revisión</span>
+              <button className="btn primary sm" onClick={() => setOpen(c.id)}>Revisar</button>
+            </div>
+          ))}
+          {overdue.map((c) => (
+            <div key={c.id} className="list-row flat">
+              <span style={{ flex: 1, minWidth: 0 }}><b>{c.title}</b><span className="tiny muted"> {name(c.presenter_id)}, clase del {fmtDate(c.class_date, { day: 'numeric', month: 'short' })}</span></span>
+              <VideoChip cls={c} video={videos.get(c.id)} />
             </div>
           ))}
         </section>
@@ -106,6 +161,14 @@ export default function ClassCalendar({ programId, admin, me, people, busy }: { 
                   <div className="tiny muted">{[fmtDate(c.class_date, { weekday: 'short', day: 'numeric', month: 'short' }), c.start_time ? `${hhmm(c.start_time)}${c.end_time ? ` a ${hhmm(c.end_time)}` : ''}` : '', c.doctor ? `con ${c.doctor}` : '', c.place].filter(Boolean).join(', ')}</div>
                 </div>
                 <div className="row" style={{ gap: 6 }}>
+                  {c.presenter_id && (admin || c.presenter_id === me || videos.get(c.id)?.status === 'publicado') && (
+                    <button className="link-chip" onClick={() => setOpen(c.id)} aria-label="Video de la clase">
+                      {videos.get(c.id)?.status === 'publicado' && c.presenter_id !== me && !admin ? <span className="chip ok"><Icon name="play" />Ver clase</span> : <VideoChip cls={c} video={videos.get(c.id)} />}
+                    </button>
+                  )}
+                  {!admin && exams.get(c.id) && !exams.get(c.id)!.done && c.presenter_id !== me && (
+                    <Link className="link-chip" to={`/examen/${exams.get(c.id)!.id}`}><span className="chip brand"><Icon name="quiz" />Examen</span></Link>
+                  )}
                   {admin ? (
                     <select className="select sm" style={{ width: 'auto' }} value={c.presenter_id ?? ''} onChange={(e) => setPresenter(c, e.target.value)} aria-label="Presenta">
                       <option value="">Sin asignar</option>
@@ -138,6 +201,11 @@ export default function ClassCalendar({ programId, admin, me, people, busy }: { 
             </Field>
           </div>
         </Modal>
+      )}
+
+      {openClass && (
+        <ClassVideoModal cls={openClass} video={videos.get(openClass.id)} admin={admin} me={me} presenterName={name(openClass.presenter_id)}
+          name={name} onClose={() => setOpen(null)} onChange={load} />
       )}
 
       {importing && <ClassImport programId={programId} month={month} people={people} pool={pool} busy={busy} existing={classes} onClose={() => setImporting(false)} onDone={(m) => { setMonth(m); load() }} />}

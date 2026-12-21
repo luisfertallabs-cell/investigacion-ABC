@@ -1,6 +1,6 @@
 // Edge Function "asesor": asesor de investigación clínica quirúrgica con Claude.
 //
-// Recibe { message, thread_id?, project_id?, page?, topic_id? } con el JWT del usuario y responde
+// Recibe { message, thread_id?, project_id?, page?, topic_id?, stage?, mode?, stage_context? } con el JWT del usuario y responde
 // con un flujo SSE: {type:'thread', id} | {type:'delta', text} | {type:'status', text}
 // | {type:'done'} | {type:'error', message}.
 //
@@ -68,8 +68,140 @@ const STUDY: Record<string, string> = {
 }
 
 const PHASES: Record<string, string> = {
-  idea: 'Idea', protocolo: 'Protocolo', comite: 'Comité de ética', recoleccion: 'Recolección de datos',
-  analisis: 'Análisis', redaccion: 'Redacción', envio: 'Envío', revision: 'Revisión por pares', publicado: 'Publicado',
+  pregunta: 'Pregunta', literatura: 'Revisión de literatura', diseno: 'Diseño', protocolo: 'Protocolo',
+  comite: 'Comité de ética e investigación', recoleccion: 'Recolección de datos', analisis: 'Análisis', redaccion: 'Redacción',
+  envio: 'Envío', publicado: 'Publicado o presentado', caso: 'Caso (reporte de caso)', consentimiento: 'Consentimiento (reporte de caso)',
+}
+
+// En proyectos actúa como asesora: guía al residente para que él escriba y decida.
+const ASESORA = `Modo asesora de proyecto. Guías, no escribes por ellos: el residente aprende a investigar haciéndolo.
+1. No redactes secciones completas del protocolo ni del artículo (introducción, métodos, resultados, discusión, resumen). Si te lo piden, da la estructura, las preguntas que debe contestar cada párrafo, los datos que faltan y, como mucho, una oración de ejemplo; invita a que lo escriban y ofrece revisarlo.
+2. Pregunta y factibilidad: lleva la idea a PICO o PECO, revisa criterios FINER y estima la factibilidad en el Centro Médico ABC (hospital privado con campus Observatorio y Santa Fe; volumen y registros disponibles, tiempo del equipo, comités del hospital, meta de envío). No inventes volúmenes del hospital: pide el número de casos por año que tengan en sus registros o cómo obtenerlo.
+3. Tipo de estudio y diseño: recomienda uno y explica por qué conviene frente a las alternativas, con sus sesgos principales.
+4. Literatura: para buscar artículos usa la herramienta buscar_pubmed (artículos reales de PubMed). Cita solo artículos que devolvió buscar_pubmed, verificar_cita o la búsqueda web, siempre con su PMID o DOI. Nunca escribas una referencia de memoria. Si no encuentras evidencia, dilo.
+5. Estadística: sugiere pruebas y modelos según el tipo de variable, el desenlace y el tamaño de muestra, con supuestos y cómo reportarlos; no inventes resultados.
+6. Revisión de borradores: cuando te compartan un texto, revísalo por sección contra la guía que corresponde al diseño (CARE para reporte de caso, STROBE para observacionales, PRISMA para revisiones, CONSORT para ensayos). Entrega una tabla con el punto de la guía, si cumple, falta o está parcial, y qué agregar; luego las 3 correcciones más importantes. No reescribas el texto completo.
+7. Revistas y congresos: sugiere 3 a 5 destinos realistas según diseño, tema y fecha, con el porqué; usa los congresos de la plataforma cuando apliquen y verifica alcance y requisitos con la búsqueda web. No inventes factores de impacto.
+8. Si el equipo se atoró en una etapa, identifica la causa probable con una o dos preguntas, propone el siguiente paso más pequeño que puedan hacer esta semana y quién podría hacerlo. Tono motivador y sin presión; nunca compares a integrantes entre sí.`
+
+const MODES: Record<string, string> = {
+  atorado: 'El equipo pidió ayuda con el botón "Me atoré". Empieza por entender en qué se atoraron, luego da un plan corto de 1 a 3 pasos concretos para esta semana.',
+  revision: 'El residente compartió un borrador para revisión. Sigue la regla 6 de revisión de borradores.',
+  literatura: 'El residente quiere literatura. Usa buscar_pubmed con 1 a 3 búsquedas bien construidas (términos MeSH y libres), resume qué aporta cada artículo a su pregunta y ofrece agregar los útiles a las referencias del proyecto.',
+}
+
+// PubMed E-utilities y CrossRef: lo que el asesor cita sale de aquí o de la búsqueda web.
+const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils'
+type Article = { pmid: string; title: string; journal: string; abbr: string; year: number | null; volume: string; issue: string; pages: string; doi: string | null; authors: string[] }
+
+async function getJson(url: string, ms = 12000): Promise<Json | null> {
+  const ctrl = new AbortController()
+  const t = setTimeout(() => ctrl.abort(), ms)
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'SARA/1.0 (asesor de investigacion)' } })
+    return r.ok ? await r.json() as Json : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(t)
+  }
+}
+
+export function parseSummary(j: Json | null): Article[] {
+  const res = (j?.result ?? {}) as Record<string, Json> & { uids?: string[] }
+  return ((res.uids ?? []) as string[]).map((u) => res[u] as Json).filter((a) => a && !a.error && a.title).map((a) => ({
+    pmid: String(a.uid),
+    title: String(a.title).replace(/\.$/, ''),
+    journal: String(a.fulljournalname ?? a.source ?? ''),
+    abbr: String(a.source ?? ''),
+    year: Number(String(a.pubdate ?? '').slice(0, 4)) || null,
+    volume: String(a.volume ?? ''), issue: String(a.issue ?? ''), pages: String(a.pages ?? ''),
+    doi: ((a.articleids ?? []) as { idtype: string; value: string }[]).find((x) => x.idtype === 'doi')?.value ?? null,
+    authors: ((a.authors ?? []) as { name: string; authtype?: string }[]).filter((x) => x.authtype !== 'CollectiveName').map((x) => x.name),
+  }))
+}
+
+// null si PubMed no respondió (distinto de "no existe").
+async function pubmedLookup(ids: string[]): Promise<Article[] | null> {
+  const clean = [...new Set(ids.filter((x) => /^\d{1,9}$/.test(x)))].slice(0, 40)
+  if (!clean.length) return []
+  const j = await getJson(`${EUTILS}/esummary.fcgi?db=pubmed&retmode=json&tool=sara&id=${clean.join(',')}`)
+  return j ? parseSummary(j) : null
+}
+const pubmedSummary = async (ids: string[]) => (await pubmedLookup(ids)) ?? []
+
+// Lo que ya se verificó en este turno: PMID o DOI en minúsculas, con su descripción breve.
+type Known = Map<string, string>
+const remember = (known: Known, a: Article) => {
+  const d = `${a.title.slice(0, 140)} (${a.abbr || a.journal}, ${a.year ?? 's. f.'})`
+  known.set(a.pmid, d)
+  if (a.doi) known.set(a.doi.toLowerCase(), d)
+}
+
+async function pubmedSearch(q: string, n: number, years: number) {
+  let term = q.slice(0, 500)
+  if (years > 0) term += ` AND ("${new Date().getFullYear() - years}"[dp] : "3000"[dp])`
+  const j = await getJson(`${EUTILS}/esearch.fcgi?db=pubmed&retmode=json&tool=sara&sort=relevance&retmax=${Math.min(Math.max(n, 1), 12)}&term=${encodeURIComponent(term)}`)
+  const ids = (((j?.esearchresult ?? {}) as Json).idlist ?? []) as string[]
+  return { count: Number(((j?.esearchresult ?? {}) as Json).count ?? 0), ok: !!j, items: await pubmedSummary(ids) }
+}
+
+async function crossref(doi: string) {
+  const j = await getJson(`https://api.crossref.org/works/${encodeURIComponent(doi)}`)
+  const m = j?.message as Json | undefined
+  if (!m) return null
+  const parts = ((m.issued as Json | undefined)?.['date-parts'] as number[][] | undefined)?.[0]
+  return {
+    title: String((m.title as string[] | undefined)?.[0] ?? ''),
+    journal: String((m['container-title'] as string[] | undefined)?.[0] ?? ''),
+    year: parts?.[0] ?? null,
+    authors: ((m.author ?? []) as { family?: string; given?: string }[]).map((a) => `${a.family ?? ''} ${(a.given ?? '').split(/[\s-]+/).map((g) => g[0] ?? '').join('')}`.trim()),
+    volume: String(m.volume ?? ''), issue: String(m.issue ?? ''), pages: String(m.page ?? ''),
+  }
+}
+
+const cite = (a: Article) => `${a.authors.slice(0, 3).join(', ')}${a.authors.length > 3 ? ' et al' : ''}. ${a.title}. ${a.abbr || a.journal}. ${a.year ?? ''}${a.volume ? `;${a.volume}` : ''}${a.issue ? `(${a.issue})` : ''}${a.pages ? `:${a.pages}` : ''}. PMID ${a.pmid}${a.doi ? `, doi ${a.doi}` : ''}`
+
+// Revisa cada PMID y DOI que aparece en la respuesta contra PubMed o CrossRef.
+export function citedIds(text: string) {
+  const pmids = [...text.matchAll(/PMID:?\s*(\d{5,9})|pubmed\.ncbi\.nlm\.nih\.gov\/(\d{5,9})/gi)].map((m) => m[1] ?? m[2])
+  const dois = [...text.matchAll(/\b(10\.\d{4,9}\/[^\s"<>()\]\[,;]+)/g)].map((m) => m[1].replace(/[.)]+$/, ''))
+  return { pmids: [...new Set(pmids)], dois: [...new Set(dois.map((d) => d.toLowerCase()))] }
+}
+
+async function verifyAnswer(text: string, known: Known) {
+  const { pmids, dois } = citedIds(text)
+  if (!pmids.length && !dois.length) return ''
+  const found = await pubmedLookup(pmids.filter((p) => !known.has(p)))
+  for (const a of found ?? []) remember(known, a)
+  const lines: string[] = []
+  let bad = 0
+  const linked = new Set<string>()
+  for (const p of pmids) {
+    const d = known.get(p)
+    if (d) lines.push(`PMID ${p}: verificado en PubMed, ${d}.`)
+    else if (found === null) { bad++; lines.push(`PMID ${p}: PubMed no respondió; confírmalo antes de usarlo.`) }
+    else { bad++; lines.push(`PMID ${p}: no se encontró en PubMed. No uses esta cita.`) }
+  }
+  for (const [k, d] of known) if (!/^\d+$/.test(k)) for (const p of pmids) if (known.get(p) === d) linked.add(k)
+  for (const d of dois.slice(0, 8)) {
+    if (linked.has(d)) continue
+    if (known.has(d)) { lines.push(`DOI ${d}: verificado, ${known.get(d)}.`); continue }
+    const c = await crossref(d)
+    if (c?.title) lines.push(`DOI ${d}: verificado en CrossRef, ${c.title.slice(0, 140)} (${c.journal}, ${c.year ?? 's. f.'}).`)
+    else { bad++; lines.push(`DOI ${d}: no se pudo verificar. No uses esta cita hasta confirmarla.`) }
+  }
+  if (!lines.length) return ''
+  return `\n\n**Verificación de citas**${bad ? ' (revisa las marcadas)' : ''}\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`
+}
+
+async function upcomingCongresses(db: SupabaseClient) {
+  const today = new Date().toISOString().slice(0, 10)
+  const { data } = await db.from('congresses').select('name,acronym,abstract_deadline,start_date,city,confirmed,specialties(name)')
+    .gte('start_date', today).order('start_date').limit(25)
+  const rows = (data ?? []) as Json[]
+  if (!rows.length) return ''
+  return 'Congresos registrados en la plataforma (próximos): ' + rows.map((c) => `${c.acronym ?? c.name} (${(c.specialties as Json | null)?.name ?? 'general'}; envío ${c.abstract_deadline ?? 'sin fecha'}; congreso ${c.start_date}${c.city ? ', ' + c.city : ''}${c.confirmed ? '' : ', por confirmar'})`).join('; ')
 }
 
 async function projectContext(db: SupabaseClient, projectId: string) {
@@ -98,7 +230,7 @@ async function projectContext(db: SupabaseClient, projectId: string) {
   return [
     `Contexto del proyecto (fecha de hoy ${today}):`,
     `Título: ${p.title}`,
-    `Estado: ${p.status}. Fase: ${PHASES[p.phase] ?? p.phase}. Diseño: ${p.design ?? 'sin definir'}. Ruta: ${STUDY[p.study_type] ?? 'sin ruta guiada'}.`,
+    `Estado: ${p.status}. Etapa: ${PHASES[p.phase] ?? p.phase}. Diseño: ${p.design ?? 'sin definir'}. Ruta: ${STUDY[p.study_type] ?? 'sin ruta guiada'}.`,
     p.start_date || p.target_date ? `Inicio ${p.start_date ?? 'sin definir'}, meta de envío ${p.target_date ?? 'sin definir'}.` : '',
     p.question ? `Pregunta de investigación: ${p.question}` : '',
     p.blocker ? `Bloqueo actual: ${p.blocker}` : '',
@@ -156,7 +288,7 @@ async function userContext(db: SupabaseClient, uid: string) {
   const pt = new Map(((projects ?? []) as { id: string; title: string }[]).map((p) => [p.id, p.title]))
   return [
     `Contexto del usuario (hoy ${today}): ${me?.full_name ?? ''}${me?.residency_year ? `, R${me.residency_year}` : ''}.`,
-    (projects ?? []).length ? `Proyectos: ${(projects as Json[]).map((p) => `${p.title} (fase ${PHASES[String(p.phase)] ?? p.phase}${p.target_date ? `, meta ${p.target_date}` : ''}${p.blocker ? `, bloqueado: ${p.blocker}` : ''})`).join('; ')}` : 'Sin proyectos.',
+    (projects ?? []).length ? `Proyectos: ${(projects as Json[]).map((p) => `${p.title} (etapa ${PHASES[String(p.phase)] ?? p.phase}${p.target_date ? `, meta ${p.target_date}` : ''}${p.blocker ? `, bloqueado: ${p.blocker}` : ''})`).join('; ')}` : 'Sin proyectos.',
     (tasks ?? []).length ? `Sus tareas de proyecto pendientes (14 días): ${(tasks as Json[]).map((t) => `${t.title} (${t.due_date}, ${pt.get(String(t.project_id)) ?? ''})`).join('; ')}` : '',
     (agenda ?? []).length ? `Agenda pendiente (14 días): ${(agenda as Json[]).map((a) => `${a.title} [${a.category}] ${a.due_date ?? 'sin fecha'}${a.due_time ? ' ' + String(a.due_time).slice(0, 5) : ''}`).join('; ')}` : '',
     (plans ?? []).length ? `Planes de estudio: ${(plans ?? []).map((p) => p.title).join('; ')}` : 'Sin plan de estudio.',
@@ -176,6 +308,37 @@ async function sourceSnippets(db: SupabaseClient, q: string) {
 
 const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
+  {
+    name: 'buscar_pubmed',
+    description: 'Busca artículos reales en PubMed (E-utilities) y devuelve PMID, DOI, autores, revista y año. Úsala antes de citar cualquier artículo. Construye la búsqueda en inglés con términos MeSH y libres; puedes usar filtros como "systematic review"[pt].',
+    strict: true,
+    input_schema: {
+      type: 'object', additionalProperties: false, required: ['query', 'max', 'years'],
+      properties: {
+        query: { type: 'string', description: 'Búsqueda en sintaxis de PubMed' },
+        max: { type: 'integer', description: 'Artículos a devolver, 1 a 12' },
+        years: { type: 'integer', description: 'Limitar a los últimos N años; 0 sin límite' },
+      },
+    },
+  },
+  {
+    name: 'verificar_cita',
+    description: 'Comprueba que una cita existe: por PMID en PubMed o por DOI en CrossRef. Úsala cuando el usuario mencione una referencia o antes de recomendar una que viste en la web.',
+    strict: true,
+    input_schema: {
+      type: 'object', additionalProperties: false, required: ['pmid', 'doi'],
+      properties: { pmid: { type: 'string', description: 'PMID o vacío' }, doi: { type: 'string', description: 'DOI o vacío' } },
+    },
+  },
+  {
+    name: 'agregar_referencias',
+    description: 'Agrega artículos de PubMed a las referencias del proyecto (o personales si no hay proyecto). Solo con PMID y solo si el usuario lo pide o lo acepta.',
+    strict: true,
+    input_schema: {
+      type: 'object', additionalProperties: false, required: ['pmids'],
+      properties: { pmids: { type: 'array', items: { type: 'string' } } },
+    },
+  },
   {
     name: 'crear_pendiente',
     description: 'Guarda un pendiente en la agenda personal del usuario. Úsala solo si el usuario lo pide o lo acepta.',
@@ -204,7 +367,47 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
 ]
 
-async function runTool(db: SupabaseClient, uid: string, name: string, input: Json, topicId: string | null) {
+async function runTool(db: SupabaseClient, uid: string, name: string, input: Json, topicId: string | null, projectId: string | null, known: Known) {
+  if (name === 'buscar_pubmed') {
+    const r = await pubmedSearch(String(input.query ?? ''), Number(input.max) || 6, Number(input.years) || 0)
+    if (!r.ok) return 'PubMed no respondió. Dilo al usuario y no cites artículos de memoria.'
+    r.items.forEach((a) => remember(known, a))
+    if (!r.items.length) return `Sin resultados en PubMed (${r.count}). Prueba otros términos o dilo al usuario.`
+    return `${r.count} resultados en PubMed; los ${r.items.length} más relevantes:\n` + r.items.map((a, i) => `${i + 1}. ${cite(a)}`).join('\n')
+  }
+  if (name === 'verificar_cita') {
+    const pmid = String(input.pmid ?? '').replace(/\D/g, '')
+    const doi = String(input.doi ?? '').trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+    if (pmid) {
+      const [a] = await pubmedSummary([pmid])
+      if (a) { remember(known, a); return `Verificada en PubMed: ${cite(a)}` }
+      if (!doi) return `El PMID ${pmid} no existe en PubMed. No uses esta cita.`
+    }
+    if (doi) {
+      const c = await crossref(doi)
+      if (c?.title) { known.set(doi.toLowerCase(), `${c.title.slice(0, 140)} (${c.journal}, ${c.year ?? 's. f.'})`); return `Verificada en CrossRef: ${c.authors.slice(0, 3).join(', ')}. ${c.title}. ${c.journal}. ${c.year ?? ''}${c.volume ? `;${c.volume}` : ''}${c.pages ? `:${c.pages}` : ''}. doi ${doi}` }
+      return `El DOI ${doi} no se encontró en CrossRef. No uses esta cita.`
+    }
+    return 'Falta PMID o DOI.'
+  }
+  if (name === 'agregar_referencias') {
+    const arts = await pubmedSummary((Array.isArray(input.pmids) ? input.pmids : []).map(String).slice(0, 20))
+    if (!arts.length) return 'Ningún PMID se encontró en PubMed; no se agregó nada.'
+    let q = db.from('refs').select('pmid').in('pmid', arts.map((a) => a.pmid))
+    q = projectId ? q.eq('project_id', projectId) : q.is('project_id', null).is('topic_id', null).eq('user_id', uid)
+    const { data: have } = await q
+    const seen = new Set(((have ?? []) as { pmid: string }[]).map((r) => r.pmid))
+    const rows = arts.filter((a) => !seen.has(a.pmid)).map((a, k) => ({
+      user_id: uid, project_id: projectId, kind: 'articulo', title: a.title.slice(0, 1000),
+      authors: a.authors.map((n) => { const p = n.split(' '); const ini = p.length > 1 ? p.pop()! : ''; return { family: p.join(' '), given: ini.split('').join(' ') } }),
+      container: a.journal.slice(0, 500) || null, container_abbr: a.abbr.slice(0, 200) || null, year: a.year,
+      volume: a.volume.slice(0, 40) || null, issue: a.issue.slice(0, 40) || null, pages: a.pages.slice(0, 40) || null,
+      doi: a.doi?.slice(0, 200) ?? null, pmid: a.pmid, url: `https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/`, position: 1000 + k,
+    }))
+    if (!rows.length) return 'Esas referencias ya estaban guardadas.'
+    const { error } = await db.from('refs').insert(rows)
+    return error ? `No se pudieron guardar: ${error.message}` : `${rows.length} referencias agregadas${projectId ? ' al proyecto' : ' a tus referencias'}${seen.size ? `; ${seen.size} ya estaban` : ''}.`
+  }
   if (name === 'crear_pendiente') {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date)) ? String(input.date) : null
     const time = /^\d{2}:\d{2}$/.test(String(input.time)) ? String(input.time) : null
@@ -245,7 +448,7 @@ Deno.serve(async (req) => {
   const { data: { user } } = await db.auth.getUser(auth.replace(/^Bearer\s+/i, ''))
   if (!user) return json(401, { error: 'Sesión no válida' })
 
-  let body: { message?: string; thread_id?: string; project_id?: string; page?: string; topic_id?: string }
+  let body: { message?: string; thread_id?: string; project_id?: string; page?: string; topic_id?: string; stage?: string; mode?: string; stage_context?: string }
   try { body = await req.json() } catch { return json(400, { error: 'Solicitud no válida' }) }
   const message = (body.message ?? '').trim()
   if (!message || message.length > 12000) return json(400, { error: 'Mensaje vacío o demasiado largo' })
@@ -262,7 +465,12 @@ Deno.serve(async (req) => {
     thread = data
   } else {
     const title = message.replace(/\s+/g, ' ').slice(0, 80)
-    const { data, error } = await db.from('advisor_threads').insert({ project_id: body.project_id ?? null, title }).select('id,project_id').single()
+    const row: Json = { project_id: body.project_id ?? null, title }
+    if (body.project_id && body.stage && PHASES[body.stage]) row.stage = body.stage
+    if (body.project_id && body.mode && MODES[body.mode]) row.kind = body.mode
+    let { data, error } = await db.from('advisor_threads').insert(row).select('id,project_id').single()
+    // Sin la migración 17 las columnas stage y kind no existen: se crea el hilo sin ellas.
+    if (error && (row.stage || row.kind)) ({ data, error } = await db.from('advisor_threads').insert({ project_id: row.project_id, title }).select('id,project_id').single())
     if (error) return json(403, { error: 'Sin acceso a ese proyecto' })
     thread = data
   }
@@ -290,8 +498,18 @@ Deno.serve(async (req) => {
 
   const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }]
   if (thread.project_id) {
-    const ctx = await projectContext(db, thread.project_id)
-    if (ctx) system.push({ type: 'text', text: ctx })
+    system.push({ type: 'text', text: ASESORA })
+    const [ctx, congresses, marks] = await Promise.all([
+      projectContext(db, thread.project_id),
+      upcomingCongresses(db),
+      db.from('project_checklist').select('item').eq('project_id', thread.project_id),
+    ])
+    const extra: string[] = [ctx, congresses]
+    const done = ((marks.data ?? []) as { item: string }[]).map((m) => m.item)
+    if (done.length) extra.push(`Puntos de la lista de verificación ya marcados: ${done.join(', ')}`)
+    if (body.stage_context) extra.push(`Etapa en la que piden ayuda:\n${String(body.stage_context).slice(0, 3000)}`)
+    if (body.mode && MODES[body.mode]) extra.push(MODES[body.mode])
+    system.push({ type: 'text', text: extra.filter(Boolean).join('\n\n') })
   } else {
     const parts = [await userContext(db, user.id)]
     if (body.page) parts.push(`El usuario está en la pantalla: ${String(body.page).slice(0, 200)}`)
@@ -305,6 +523,7 @@ Deno.serve(async (req) => {
     system.push({ type: 'text', text: parts.join('\n\n') })
   }
   const topicForTools = !thread.project_id && body.topic_id ? String(body.topic_id).slice(0, 40) : null
+  const known: Known = new Map() // PMID y DOI que ya salieron de PubMed o CrossRef en este turno
 
   const client = new Anthropic({ apiKey })
   const threadId = thread.id
@@ -349,9 +568,10 @@ Deno.serve(async (req) => {
           }
           if (final.stop_reason === 'tool_use') {
             const calls = final.content.filter((b) => b.type === 'tool_use') as Anthropic.Beta.BetaToolUseBlock[]
-            controller.enqueue(sse({ type: 'status', text: 'Guardando' }))
+            const lookup = calls.every((c) => c.name === 'buscar_pubmed' || c.name === 'verificar_cita')
+            controller.enqueue(sse({ type: 'status', text: lookup ? 'Buscando en PubMed' : 'Guardando' }))
             const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
-            for (const c of calls) results.push({ type: 'tool_result', tool_use_id: c.id, content: await runTool(db, user.id, c.name, c.input as Json, topicForTools) })
+            for (const c of calls) results.push({ type: 'tool_result', tool_use_id: c.id, content: await runTool(db, user.id, c.name, c.input as Json, topicForTools, thread.project_id, known) })
             convo.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] })
             convo.push({ role: 'user', content: results })
             if (answer && !answer.endsWith('\n')) { answer += '\n\n'; controller.enqueue(sse({ type: 'delta', text: '\n\n' })) }
@@ -366,6 +586,9 @@ Deno.serve(async (req) => {
           controller.enqueue(sse({ type: 'delta', text: list }))
         }
         if (answer.trim()) {
+          controller.enqueue(sse({ type: 'status', text: 'Verificando citas' }))
+          const check = await verifyAnswer(answer, known)
+          if (check) { answer += check; controller.enqueue(sse({ type: 'delta', text: check })) }
           await admin.from('advisor_messages').insert({ thread_id: threadId, role: 'assistant', content: answer })
         }
         await admin.from('advisor_threads').update({ updated_at: new Date().toISOString() }).eq('id', threadId)

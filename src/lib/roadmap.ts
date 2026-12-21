@@ -19,7 +19,8 @@ export interface StudyType {
 const EQ = 'https://www.equator-network.org/reporting-guidelines/'
 const SUBMIT: PhaseTpl = { n: 'Revisión de coautores y envío', s: 2, p: 'envio', t: [{ t: 'Revisión por todos los coautores', d: 3 }, { t: 'Ajustar al formato de la revista' }, { t: 'Carta al editor' }, { t: 'Enviar a la revista' }] }
 const SEARCH_PHASES: PhaseTpl[] = [
-  { n: 'Pregunta y factibilidad', s: 1, p: 'idea', t: [{ t: 'Definir la pregunta PICO' }, { t: 'Buscar revisiones previas en PubMed, Cochrane y PROSPERO', d: 2 }, { t: 'Definir equipo y orden de autores' }, { t: 'Elegir revista objetivo' }] },
+  { n: 'Pregunta y factibilidad', s: 1, p: 'pregunta', t: [{ t: 'Definir la pregunta PICO', d: 2 }, { t: 'Definir equipo y orden de autores' }, { t: 'Elegir revista objetivo' }] },
+  { n: 'Revisiones previas', s: 1, p: 'literatura', t: [{ t: 'Buscar revisiones previas en PubMed, Cochrane y PROSPERO', d: 3 }, { t: 'Confirmar que la pregunta no está ya contestada', d: 2 }] },
   { n: 'Protocolo y registro en PROSPERO', s: 2, p: 'protocolo', t: [{ t: 'Redactar el protocolo: criterios de inclusión y exclusión, desenlaces', d: 4 }, { t: 'Diseñar la estrategia de búsqueda para cada base', d: 3 }, { t: 'Registrar en PROSPERO', d: 2 }] },
   { n: 'Búsqueda en bases de datos', s: 1, p: 'recoleccion', t: [{ t: 'Correr la búsqueda en PubMed' }, { t: 'Correr la búsqueda en Web of Science' }, { t: 'Correr la búsqueda en Scopus o ScienceDirect' }, { t: 'Correr la búsqueda en Cochrane o Embase si hay acceso' }, { t: 'Exportar todo al gestor de referencias' }] },
   { n: 'Duplicados y cribado por título y resumen', s: 2, p: 'recoleccion', t: [{ t: 'Eliminar duplicados' }, { t: 'Cribado por dos revisores independientes', d: 6 }, { t: 'Resolver discrepancias con un tercer revisor', d: 2 }] },
@@ -56,8 +57,9 @@ export const STUDY_TYPES: StudyType[] = [
     when: 'Un caso raro, una presentación atípica o una técnica novedosa con un mensaje claro para otros cirujanos. Es la ruta más corta a la primera publicación.',
     guideline: { name: 'CARE', url: EQ + 'care/' },
     phases: [
-      { n: 'Caso y consentimiento', s: 1, p: 'idea', t: [{ t: 'Obtener el consentimiento informado del paciente', d: 2 }, { t: 'Reunir expediente, imágenes y estudios', d: 2 }, { t: 'Elegir revista y leer sus instrucciones para autores' }] },
-      { n: 'Revisión de la literatura', s: 1, p: 'recoleccion', t: [{ t: 'Buscar casos similares publicados', d: 3 }, { t: 'Armar tabla de casos previos', d: 2 }] },
+      { n: 'Caso', s: 1, p: 'caso', t: [{ t: 'Escribir en una oración qué enseña el caso' }, { t: 'Reunir expediente, imágenes y estudios', d: 2 }, { t: 'Elegir revista y leer sus instrucciones para autores' }] },
+      { n: 'Consentimiento', s: 1, p: 'consentimiento', t: [{ t: 'Obtener el consentimiento informado del paciente', d: 2 }, { t: 'Revisar que las imágenes no identifiquen al paciente' }] },
+      { n: 'Revisión de la literatura', s: 1, p: 'literatura', t: [{ t: 'Buscar casos similares publicados', d: 3 }, { t: 'Armar tabla de casos previos', d: 2 }] },
       { n: 'Redacción', s: 2, p: 'redaccion', t: [{ t: 'Presentación del caso', d: 3 }, { t: 'Introducción y discusión', d: 4 }, { t: 'Figuras sin datos que identifiquen al paciente', d: 2 }, { t: 'Lista de verificación CARE' }] },
       { n: 'Revisión de coautores y envío', s: 1, p: 'envio', t: [{ t: 'Revisión por todos los coautores', d: 2 }, { t: 'Contribuciones de autores y conflictos de interés' }, { t: 'Carta al editor' }, { t: 'Enviar a la revista' }] },
     ],
@@ -67,8 +69,11 @@ export const STUDY_TYPES: StudyType[] = [
     when: 'Describir la experiencia del servicio con un procedimiento o padecimiento, sin grupo de comparación.',
     guideline: { name: 'PROCESS', url: EQ + 'process-guidelines/' },
     phases: [
-      { n: 'Pregunta y criterios', s: 1, p: 'idea', t: [{ t: 'Definir la pregunta y los criterios de inclusión', d: 2 }, { t: 'Estimar cuántos casos hay disponibles', d: 2 }, { t: 'Elegir revista objetivo' }] },
-      { n: 'Protocolo y comités', s: 3, p: 'comite', t: [{ t: 'Redactar el protocolo en el formato institucional', d: 5 }, { t: 'Someter a los comités de Investigación y de Ética en Investigación', d: 2 }, { t: 'Obtener el dictamen', d: 8 }] },
+      { n: 'Pregunta', s: 1, p: 'pregunta', t: [{ t: 'Definir la pregunta', d: 2 }, { t: 'Estimar cuántos casos hay disponibles', d: 2 }, { t: 'Elegir revista objetivo' }] },
+      { n: 'Revisión de la literatura', s: 1, p: 'literatura', t: [{ t: 'Buscar series publicadas', d: 3 }, { t: 'Tabla de evidencia', d: 2 }] },
+      { n: 'Diseño', s: 1, p: 'diseno', t: [{ t: 'Criterios de inclusión y exclusión', d: 2 }, { t: 'Definir variables a recolectar', d: 2 }] },
+      { n: 'Protocolo', s: 1, p: 'protocolo', t: [{ t: 'Redactar el protocolo en el formato institucional', d: 5 }] },
+      { n: 'Comités', s: 2, p: 'comite', t: [{ t: 'Someter a los comités de Investigación y de Ética en Investigación', d: 2 }, { t: 'Obtener el dictamen', d: 8 }] },
       { n: 'Recolección de datos', s: 3, p: 'recoleccion', t: [{ t: 'Diseñar la base de datos', d: 2 }, { t: 'Revisar expedientes', d: 10 }, { t: 'Verificar la captura', d: 3 }] },
       { n: 'Análisis', s: 1, p: 'analisis', t: [{ t: 'Estadística descriptiva', d: 3 }, { t: 'Tablas y figuras', d: 2 }] },
       { n: 'Redacción', s: 3, p: 'redaccion', t: [{ t: 'Métodos y resultados', d: 7 }, { t: 'Introducción y discusión', d: 8 }] },
@@ -80,8 +85,10 @@ export const STUDY_TYPES: StudyType[] = [
     when: 'Comparar desenlaces entre grupos con datos que ya existen en el expediente. El diseño más común en residencias quirúrgicas.',
     guideline: { name: 'STROBE y STROCSS', url: EQ + 'strobe/' },
     phases: [
-      { n: 'Pregunta y factibilidad', s: 1, p: 'idea', t: [{ t: 'Definir la pregunta y el desenlace principal', d: 2 }, { t: 'Estimar el número de pacientes disponibles', d: 2 }, { t: 'Definir variables a recolectar' }] },
-      { n: 'Protocolo', s: 2, p: 'protocolo', t: [{ t: 'Redactar el protocolo en el formato institucional', d: 6 }, { t: 'Calcular el tamaño de muestra', d: 2 }, { t: 'Diseñar la hoja de recolección', d: 2 }] },
+      { n: 'Pregunta y factibilidad', s: 1, p: 'pregunta', t: [{ t: 'Definir la pregunta y el desenlace principal', d: 2 }, { t: 'Estimar el número de pacientes disponibles', d: 2 }] },
+      { n: 'Revisión de la literatura', s: 1, p: 'literatura', t: [{ t: 'Búsqueda en PubMed', d: 3 }, { t: 'Tabla de evidencia y vacío de conocimiento', d: 2 }] },
+      { n: 'Diseño', s: 1, p: 'diseno', t: [{ t: 'Criterios de selección y variables', d: 2 }, { t: 'Calcular el tamaño de muestra', d: 2 }, { t: 'Plan de análisis estadístico' }] },
+      { n: 'Protocolo', s: 2, p: 'protocolo', t: [{ t: 'Redactar el protocolo en el formato institucional', d: 6 }, { t: 'Diseñar la hoja de recolección', d: 2 }] },
       { n: 'Comités de Investigación y de Ética en Investigación', s: 4, p: 'comite', t: [{ t: 'Someter el protocolo', d: 2 }, { t: 'Responder observaciones', d: 4 }, { t: 'Obtener el dictamen', d: 14 }] },
       { n: 'Recolección de datos', s: 4, p: 'recoleccion', t: [{ t: 'Armar la base de datos', d: 2 }, { t: 'Revisar expedientes', d: 15 }, { t: 'Doble captura del 10 % para control de calidad', d: 3 }] },
       { n: 'Análisis estadístico', s: 2, p: 'analisis', t: [{ t: 'Estadística descriptiva', d: 3 }, { t: 'Análisis bivariado', d: 3 }, { t: 'Análisis multivariado', d: 4 }] },
@@ -94,8 +101,10 @@ export const STUDY_TYPES: StudyType[] = [
     when: 'Seguir pacientes desde hoy con un protocolo de medición propio. Da la mejor calidad de datos, pero toma meses.',
     guideline: { name: 'STROBE o CONSORT', url: EQ + 'strobe/' },
     phases: [
-      { n: 'Pregunta y factibilidad', s: 1, p: 'idea', t: [{ t: 'Definir la pregunta y el desenlace principal', d: 2 }, { t: 'Estimar el volumen de pacientes', d: 2 }, { t: 'Revisar recursos y costos' }] },
-      { n: 'Protocolo', s: 3, p: 'protocolo', t: [{ t: 'Redactar el protocolo en el formato institucional', d: 7 }, { t: 'Calcular el tamaño de muestra', d: 2 }, { t: 'Diseñar la hoja de recolección', d: 3 }, { t: 'Carta de consentimiento informado', d: 3 }] },
+      { n: 'Pregunta y factibilidad', s: 1, p: 'pregunta', t: [{ t: 'Definir la pregunta y el desenlace principal', d: 2 }, { t: 'Estimar el volumen de pacientes', d: 2 }, { t: 'Revisar recursos y costos' }] },
+      { n: 'Revisión de la literatura', s: 1, p: 'literatura', t: [{ t: 'Búsqueda en PubMed', d: 3 }, { t: 'Tabla de evidencia y vacío de conocimiento', d: 2 }] },
+      { n: 'Diseño', s: 1, p: 'diseno', t: [{ t: 'Criterios de selección y variables', d: 2 }, { t: 'Calcular el tamaño de muestra', d: 2 }, { t: 'Plan de análisis estadístico' }] },
+      { n: 'Protocolo', s: 3, p: 'protocolo', t: [{ t: 'Redactar el protocolo en el formato institucional', d: 7 }, { t: 'Diseñar la hoja de recolección', d: 3 }, { t: 'Carta de consentimiento informado', d: 3 }] },
       { n: 'Comités de Investigación y de Ética en Investigación', s: 6, p: 'comite', t: [{ t: 'Someter el protocolo', d: 2 }, { t: 'Responder observaciones', d: 6 }, { t: 'Obtener el dictamen', d: 22 }] },
       { n: 'Reclutamiento y seguimiento', s: 26, p: 'recoleccion', t: [{ t: 'Capacitar al equipo en la recolección', d: 3 }, { t: 'Reclutar pacientes', d: 117 }, { t: 'Revisión mensual de la base de datos', d: 10 }] },
       { n: 'Análisis estadístico', s: 3, p: 'analisis', t: [{ t: 'Depurar la base', d: 4 }, { t: 'Análisis principal', d: 6 }, { t: 'Análisis secundarios', d: 5 }] },
@@ -107,9 +116,9 @@ export const STUDY_TYPES: StudyType[] = [
     key: 'ta', name: 'Tesis a artículo', design: 'Cohorte retrospectiva',
     when: 'Ya tienes una tesis terminada y quieres convertirla en publicación. Los datos y el dictamen ya existen.',
     phases: [
-      { n: 'Revisión de la tesis', s: 1, p: 'idea', t: [{ t: 'Leer la tesis completa', d: 2 }, { t: 'Definir el mensaje principal del artículo' }, { t: 'Elegir revista y tipo de artículo' }, { t: 'Acordar autores y orden' }] },
+      { n: 'Revisión de la tesis', s: 1, p: 'pregunta', t: [{ t: 'Leer la tesis completa', d: 2 }, { t: 'Definir el mensaje principal del artículo' }, { t: 'Elegir revista y tipo de artículo' }, { t: 'Acordar autores y orden' }] },
       { n: 'Adaptar al formato de la revista', s: 2, p: 'redaccion', t: [{ t: 'Recortar al límite de palabras', d: 5 }, { t: 'Resumen estructurado', d: 2 }, { t: 'Seleccionar tablas y figuras', d: 3 }] },
-      { n: 'Actualizar literatura y discusión', s: 1, p: 'redaccion', t: [{ t: 'Buscar publicaciones recientes', d: 2 }, { t: 'Reescribir la discusión', d: 3 }] },
+      { n: 'Actualizar literatura y discusión', s: 1, p: 'literatura', t: [{ t: 'Buscar publicaciones recientes', d: 2 }, { t: 'Reescribir la discusión', d: 3 }] },
       { n: 'Traducción y corrección de estilo', s: 1, p: 'redaccion', t: [{ t: 'Traducir al inglés', d: 3 }, { t: 'Corrección de estilo', d: 2 }] },
       { n: 'Revisión de coautores y envío', s: 1, p: 'envio', t: [{ t: 'Revisión por todos los coautores', d: 2 }, { t: 'Carta al editor' }, { t: 'Enviar a la revista' }] },
     ],
@@ -119,7 +128,7 @@ export const STUDY_TYPES: StudyType[] = [
     when: 'El servicio ya tiene una base capturada y falta convertirla en una pregunta, un resumen y un artículo.',
     guideline: { name: 'STROBE', url: EQ + 'strobe/' },
     phases: [
-      { n: 'Definir la pregunta', s: 1, p: 'idea', t: [{ t: 'Revisar qué variables tiene la base', d: 2 }, { t: 'Definir la pregunta y el desenlace', d: 2 }, { t: 'Verificar si requiere dictamen de los comités' }] },
+      { n: 'Definir la pregunta', s: 1, p: 'pregunta', t: [{ t: 'Revisar qué variables tiene la base', d: 2 }, { t: 'Definir la pregunta y el desenlace', d: 2 }, { t: 'Verificar si requiere dictamen de los comités' }] },
       { n: 'Limpieza de la base', s: 2, p: 'recoleccion', t: [{ t: 'Depurar datos faltantes e inconsistentes', d: 7 }, { t: 'Diccionario de variables', d: 3 }] },
       { n: 'Análisis estadístico', s: 2, p: 'analisis', t: [{ t: 'Estadística descriptiva', d: 4 }, { t: 'Análisis principal', d: 6 }] },
       { n: 'Resumen para congreso', s: 1, p: 'redaccion', t: [{ t: 'Redactar el resumen', d: 4 }, { t: 'Enviar el resumen' }] },
@@ -131,7 +140,7 @@ export const STUDY_TYPES: StudyType[] = [
     key: 'otro', name: 'Otro', design: '',
     when: 'Cualquier otro producto: capítulo de libro, video quirúrgico, guía local o ensayo clínico con plan propio.',
     phases: [
-      { n: 'Planeación', s: 2, p: 'idea', t: [{ t: 'Definir objetivo y producto final', d: 5 }, { t: 'Definir equipo', d: 5 }] },
+      { n: 'Planeación', s: 2, p: 'pregunta', t: [{ t: 'Definir objetivo y producto final', d: 5 }, { t: 'Definir equipo', d: 5 }] },
       { n: 'Desarrollo', s: 4, p: 'recoleccion', t: [{ t: 'Desarrollar el contenido', d: 20 }] },
       { n: 'Redacción', s: 3, p: 'redaccion', t: [{ t: 'Redactar el borrador completo', d: 15 }] },
       { n: 'Revisión de coautores y envío', s: 2, p: 'envio', t: [{ t: 'Revisión por todos los coautores', d: 8 }, { t: 'Enviar', d: 2 }] },
@@ -368,15 +377,14 @@ export function reschedule(pending: Task[], end: string, weekends: boolean) {
   })
 }
 
-/** Fase en la que va el proyecto según sus tareas: la primera con pendientes. */
-export function currentPhaseFromTasks(tasks: Task[]): ProjectPhase | null {
-  const order: ProjectPhase[] = ['idea', 'protocolo', 'comite', 'recoleccion', 'analisis', 'redaccion', 'envio', 'revision', 'publicado']
+/** Etapa en la que va el proyecto según sus tareas: la primera de la ruta con pendientes. */
+export function currentPhaseFromTasks(tasks: Task[], route: ProjectPhase[]): ProjectPhase | null {
   const withPhase = tasks.filter((t) => t.phase)
   if (!withPhase.length) return null
-  for (const p of order) {
+  for (const p of route) {
     if (withPhase.some((t) => t.phase === p && !t.done_at)) return p
   }
-  return 'revision'
+  return null
 }
 
 // Plan de congresos: hitos internos contados hacia atrás desde el cierre.

@@ -38,7 +38,8 @@ export default function AssistantDrawer() {
   }, [open, hide])
 
   // La pantalla Conversaciones ya es el asistente; Pacientes nunca se envía (privacidad).
-  const hidden = /^\/(asesor|pacientes|mensajes)/.test(location.pathname)
+  // En el examen tampoco: el asistente no debe estar a la mano mientras se responde.
+  const hidden = /^\/(asesor|pacientes|mensajes|examen)/.test(location.pathname)
   const page = PAGES.find(([r]) => r.test(location.pathname))?.[1] ?? 'Plataforma'
 
   if (hidden) return null

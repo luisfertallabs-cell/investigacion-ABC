@@ -6,7 +6,7 @@ import { allCongresses, congressVisible, isMine, myMemberships, tasksFor } from 
 import { useDirectory } from '../../lib/directory'
 import { EVENT_KINDS } from '../../lib/catalog'
 import { addDays, fmtDate, isoDate, parseDate, today } from '../../lib/format'
-import type { AgendaItem, CalendarEvent, Congress, Group, Project, Task } from '../../lib/types'
+import type { AgendaItem, CalendarEvent, Congress, Group, Project, ResearchCall, Task } from '../../lib/types'
 import { Field, Modal, useToast } from '../ui'
 import { Icon } from '../Icon'
 import { studyItems, type StudyItem } from '../../lib/studySchedule'
@@ -39,6 +39,7 @@ export default function CalendarView() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [congresses, setCongresses] = useState<Congress[]>([])
+  const [calls, setCalls] = useState<ResearchCall[]>([])
   const [editing, setEditing] = useState<Partial<CalendarEvent> | null>(null)
   const [study, setStudy] = useState<StudyItem[]>([])
 
@@ -49,12 +50,14 @@ export default function CalendarView() {
 
   async function loadStatic() {
     if (!profile) return
-    const [{ data: g }, { data: gm }, ms, cs] = await Promise.all([
+    const [{ data: g }, { data: gm }, ms, cs, { data: rc }] = await Promise.all([
       supabase.from('groups').select('*').order('name'),
       supabase.from('group_members').select('group_id').eq('user_id', profile.id),
       myMemberships(profile.id),
       allCongresses(),
+      supabase.from('research_calls').select('*'),
     ])
+    setCalls((rc as ResearchCall[] | null) ?? [])
     setGroups((g as Group[]) ?? [])
     setMyGroups(((gm as { group_id: string }[]) ?? []).map((x) => x.group_id))
     const ids = ms.filter((m) => m.status === 'aceptado').map((m) => m.project_id)
@@ -107,9 +110,10 @@ export default function CalendarView() {
           }
         }
       })
+      calls.forEach((k) => out.push({ key: `k${k.id}`, date: k.deadline, layer: 'congresos', title: `Cierre: ${k.title}`, sub: k.organizer ?? undefined, to: '/congresos?tab=fechas' }))
     }
     return out.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
-  }, [layers, events, agenda, study, tasks, projects, congresses, groupFilter, groups]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layers, events, agenda, study, tasks, projects, congresses, calls, groupFilter, groups]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const byDay = useMemo(() => {
     const m = new Map<string, Entry[]>()

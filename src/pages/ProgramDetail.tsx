@@ -12,12 +12,14 @@ import ScheduleImport from '../components/ScheduleImport'
 import AdminAccess from '../components/program/AdminAccess'
 import Availability from '../components/program/Availability'
 import ClassCalendar from '../components/program/ClassCalendar'
+import ExamsTab from '../components/program/ExamsTab'
+import Rename from '../components/Rename'
 
 const KIND_LABEL: Record<Activity['kind'], string> = {
   tarea: 'Tareas', registro: 'Registros', envio: 'Envíos', estudio: 'Tarjetas', evaluacion: 'Evaluaciones', mensaje: 'Mensajes', tiempo: 'Minutos de estudio',
 }
 
-type Tab = 'integrantes' | 'clases' | 'disponibilidad' | 'registro'
+type Tab = 'integrantes' | 'clases' | 'examenes' | 'disponibilidad' | 'registro'
 
 /** Detalle de un programa: integrantes, conexión, actividad, solicitudes y guardias. */
 export default function ProgramDetail() {
@@ -131,7 +133,7 @@ export default function ProgramDetail() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Programa</div>
-          <h1>{program.name}</h1>
+          <div className="title-row"><h1>{program.name}</h1>{admin && <Rename table="programs" column="name" min={3} max={120} id={program.id} value={program.name} what="nombre del programa" onDone={(name) => setProgram({ ...program, name })} />}</div>
           <p className="small muted" style={{ marginTop: 6 }}>
             {accepted.length} integrantes, {onlineCount} en línea{program.start_date ? `, ${fmtDate(program.start_date, { month: 'short', year: 'numeric' })} al ${fmtDate(program.end_date, { month: 'short', year: 'numeric' })}` : ''}
           </p>
@@ -157,8 +159,8 @@ export default function ProgramDetail() {
       </p>
 
       <div className="tabs">
-        {(['integrantes', 'clases', 'disponibilidad', ...(admin ? ['registro'] : [])] as Tab[]).map((t) => (
-          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setParams({ tab: t })}>{{ integrantes: 'Integrantes', clases: 'Clases', disponibilidad: 'Disponibilidad', registro: 'Registro' }[t]}</button>
+        {(['integrantes', 'clases', 'examenes', 'disponibilidad', ...(admin ? ['registro'] : [])] as Tab[]).map((t) => (
+          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setParams({ tab: t })}>{{ integrantes: 'Integrantes', clases: 'Clases', examenes: 'Exámenes', disponibilidad: 'Disponibilidad', registro: 'Registro' }[t]}</button>
         ))}
       </div>
 
@@ -188,6 +190,10 @@ export default function ProgramDetail() {
           <ClassCalendar programId={program.id} admin={admin} me={profile.id} busy={busy}
             people={accepted.filter((m) => !m.graduated_at).map((m) => ({ id: m.user_id, name: person(m.user_id)?.full_name ?? 'Residente', year: person(m.user_id)?.residency_year ?? null, wants: m.wants_classes ?? null }))} />
         </div>
+      )}
+
+      {tab === 'examenes' && profile && (me?.status === 'aceptado' || admin) && (
+        <div className="rise"><ExamsTab programId={program.id} admin={admin} /></div>
       )}
 
       {tab === 'disponibilidad' && profile && (
