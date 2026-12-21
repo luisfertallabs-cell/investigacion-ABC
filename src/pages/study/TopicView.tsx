@@ -17,6 +17,7 @@ import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
 import SlideDeck, { outline } from '../../components/study/SlideDeck'
 import RefManager from '../../components/refs/RefManager'
 import CaptureTools, { appendText } from '../../components/capture/CaptureTools'
+import Rename from '../../components/Rename'
 
 type Tab = 'guia' | 'tarjetas' | 'presentacion' | 'practica' | 'fuentes' | 'referencias'
 const TABS: { value: Tab; label: string }[] = [
@@ -72,7 +73,7 @@ export default function TopicView() {
       <div className="page-head">
         <div>
           <div className="eyebrow">{monthLabel(topic.month)}</div>
-          <h1>{topic.title}</h1>
+          <div className="title-row"><h1>{topic.title}</h1>{editor && <Rename table="study_topics" id={topic.id} value={topic.title} what="nombre del tema" onDone={(title) => setTopic({ ...topic, title })} />}</div>
           {topic.summary && <p className="muted" style={{ marginTop: 8, maxWidth: 720 }}>{topic.summary}</p>}
         </div>
         <div className="row">

@@ -40,6 +40,7 @@ import { PresenceProvider } from './lib/presence'
 import { AssistantProvider } from './lib/assistant'
 import { NotificationsProvider } from './lib/notifications'
 import { StudyTimerProvider } from './lib/studyTime'
+import Badger from './components/Badger'
 
 export default function App() {
   const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
@@ -47,7 +48,7 @@ export default function App() {
 
   if (!isConfigured) return <Setup />
   if (!dbReady) return <Setup database />
-  if (loading) return <div className="splash"><img src="./sara.svg" alt="" /></div>
+  if (loading) return <div className="splash"><Badger size={112} /></div>
   if (recovering) return <UpdatePassword />
 
   if (!session) {
@@ -61,7 +62,7 @@ export default function App() {
     )
   }
 
-  if (!profile) return <div className="splash"><img src="./sara.svg" alt="" /></div>
+  if (!profile) return <div className="splash"><Badger size={112} /></div>
   if (!profile.full_name || !profile.specialty_id || !profile.birth_date || !profile.gender) return <Onboarding />
 
   return (

@@ -12,6 +12,7 @@ import ScheduleImport from '../components/ScheduleImport'
 import AdminAccess from '../components/program/AdminAccess'
 import Availability from '../components/program/Availability'
 import ClassCalendar from '../components/program/ClassCalendar'
+import Rename from '../components/Rename'
 
 const KIND_LABEL: Record<Activity['kind'], string> = {
   tarea: 'Tareas', registro: 'Registros', envio: 'Envíos', estudio: 'Tarjetas', evaluacion: 'Evaluaciones', mensaje: 'Mensajes', tiempo: 'Minutos de estudio',
@@ -131,7 +132,7 @@ export default function ProgramDetail() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Programa</div>
-          <h1>{program.name}</h1>
+          <div className="title-row"><h1>{program.name}</h1>{admin && <Rename table="programs" column="name" min={3} max={120} id={program.id} value={program.name} what="nombre del programa" onDone={(name) => setProgram({ ...program, name })} />}</div>
           <p className="small muted" style={{ marginTop: 6 }}>
             {accepted.length} integrantes, {onlineCount} en línea{program.start_date ? `, ${fmtDate(program.start_date, { month: 'short', year: 'numeric' })} al ${fmtDate(program.end_date, { month: 'short', year: 'numeric' })}` : ''}
           </p>

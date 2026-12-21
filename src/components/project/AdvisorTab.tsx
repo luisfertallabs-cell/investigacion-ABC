@@ -6,9 +6,12 @@ import { fmtShort } from '../../lib/format'
 import type { AdvisorThread } from '../../lib/types'
 import AdvisorChat from '../advisor/AdvisorChat'
 import { Icon } from '../Icon'
+import Rename from '../Rename'
+import { useAuth } from '../../lib/auth'
 
 export default function AdvisorTab({ projectId }: { projectId: string }) {
   const people = useDirectory()
+  const { profile } = useAuth()
   const [params] = useSearchParams()
   const [threads, setThreads] = useState<AdvisorThread[]>([])
   const [active, setActive] = useState<string | null>(null)
@@ -31,6 +34,7 @@ export default function AdvisorTab({ projectId }: { projectId: string }) {
               <div className="thread-title">{t.title}</div>
               <div className="tiny muted">{first(t.user_id)}, {fmtShort(t.updated_at.slice(0, 10))}</div>
             </div>
+            {t.user_id === profile?.id && <Rename table="advisor_threads" id={t.id} value={t.title} max={120} what="nombre de la discusión" onDone={load} />}
           </div>
         ))}
       </aside>

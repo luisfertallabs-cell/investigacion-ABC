@@ -12,6 +12,7 @@ import type { DocumentKind, Project, ProjectDocument, SharedDoc } from '../lib/t
 import { Empty, Field, Modal, Segmented, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import DocsList from '../components/docs/DocsList'
+import Rename from '../components/Rename'
 
 const NEW = [
   { kind: 'documento' as const, label: 'Documento', icon: 'doc', url: 'https://docs.google.com/document/create' },
@@ -124,6 +125,7 @@ export default function Documents() {
               </button>
               <div className="row" style={{ gap: 4 }}>
                 <a className="btn quiet sm" href={i.url} target="_blank" rel="noreferrer">Abrir en Google</a>
+                {i.by === profile?.id && <Rename table={i.table} id={i.id} value={i.title} what="nombre del documento" className="icon-btn sm" onDone={load} />}
                 {i.by === profile?.id && <button className="icon-btn sm" aria-label="Quitar" onClick={() => remove(i)}><Icon name="trash" /></button>}
               </div>
             </div>
