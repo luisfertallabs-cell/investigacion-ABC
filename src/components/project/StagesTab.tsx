@@ -8,7 +8,7 @@ import { TEMPLATES, buildDocument, type TemplateId } from '../../lib/templates'
 import { downloadHtmlAsDocx } from '../../lib/htmlDocx'
 import { gatherTemplate, seedFrom } from '../docs/DocsList'
 import { fmtDate } from '../../lib/format'
-import type { Project, ProjectPhase } from '../../lib/types'
+import type { Project, ProjectPhase, ResearchTemplate } from '../../lib/types'
 import { Field, Modal, Skeleton, useToast } from '../ui'
 import { Icon } from '../Icon'
 
@@ -55,6 +55,10 @@ export default function StagesTab({ project, manage, onProject, selected, onSele
   const [marks, setMarks] = checklist
   const [busy, setBusy] = useState('')
   const [stuck, setStuck] = useState<{ reason: string; detail: string } | null>(null)
+  const [custom, setCustom] = useState<ResearchTemplate[]>([])
+  useEffect(() => {
+    supabase.from('research_templates').select('*').order('title').then(({ data }) => setCustom((data as ResearchTemplate[] | null) ?? []))
+  }, [])
   const route = routeFor(project)
   const current = stageIndex(project)
   const shownIndex = Math.max(0, selected ? route.findIndex((s) => s.key === selected) : current)
@@ -190,11 +194,11 @@ export default function StagesTab({ project, manage, onProject, selected, onSele
             })}
           </ul>
 
-          {!!stage.templates?.length && (
+          {(!!stage.templates?.length || custom.some((t) => t.stage === stage.key)) && (
             <>
               <h3 className="stage-sub">Plantillas</h3>
               <div className="stack" style={{ gap: 8 }}>
-                {stage.templates.map((id) => {
+                {(stage.templates ?? []).map((id) => {
                   const t = TEMPLATES.find((x) => x.id === id)!
                   return (
                     <div key={id} className="template-row">
@@ -208,6 +212,16 @@ export default function StagesTab({ project, manage, onProject, selected, onSele
                     </div>
                   )
                 })}
+                {custom.filter((t) => t.stage === stage.key).map((t) => (
+                  <div key={t.id} className="template-row">
+                    <span className="doc-icon"><Icon name="doc" /></span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="strong">{t.title}</div>
+                      <div className="tiny muted">{t.notes || (t.program_id ? 'Del programa' : 'Para todos')}</div>
+                    </div>
+                    <a className="btn ghost sm" href={t.url} target="_blank" rel="noreferrer">Abrir</a>
+                  </div>
+                ))}
               </div>
             </>
           )}

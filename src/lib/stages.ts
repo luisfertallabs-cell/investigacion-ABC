@@ -205,13 +205,13 @@ const REDACCION_CASO: Stage = {
 export const FULL_ROUTE: Stage[] = [PREGUNTA, LITERATURA, DISENO, PROTOCOLO, COMITE, RECOLECCION, ANALISIS, REDACCION, ENVIO, PUBLICADO]
 export const CASE_ROUTE: Stage[] = [CASO, CONSENTIMIENTO, LITERATURA_CASO, REDACCION_CASO, ENVIO, PUBLICADO]
 
-const ALL: Stage[] = [...FULL_ROUTE, CASO, CONSENTIMIENTO]
+export const ALL_STAGES: Stage[] = [...FULL_ROUTE, CASO, CONSENTIMIENTO]
 
 export const isCaseRoute = (p: Pick<Project, 'study_type'> | null | undefined) => p?.study_type === 'rc'
 export const routeFor = (p: Pick<Project, 'study_type'> | null | undefined) => (isCaseRoute(p) ? CASE_ROUTE : FULL_ROUTE)
 export const firstStage = (studyType: string | null | undefined): ProjectPhase => (studyType === 'rc' ? 'caso' : 'pregunta')
 
-export const stageLabel = (k: ProjectPhase | null | undefined) => ALL.find((s) => s.key === k)?.label ?? ''
+export const stageLabel = (k: ProjectPhase | null | undefined) => ALL_STAGES.find((s) => s.key === k)?.label ?? ''
 export const stageIndex = (p: Pick<Project, 'study_type' | 'phase'>) => Math.max(0, routeFor(p).findIndex((s) => s.key === p.phase))
 
 /** La etapa equivalente al cambiar de ruta (por ejemplo, al volver reporte de caso un proyecto). */
@@ -240,7 +240,7 @@ export function routeProgress(p: Pick<Project, 'study_type' | 'phase'>, done: Se
 
 /** Texto para la asesora: qué es la etapa y sus puntos (el servidor agrega cuáles ya están marcados). */
 export function stageContext(p: Pick<Project, 'study_type'>, key: ProjectPhase) {
-  const s = routeFor(p).find((x) => x.key === key) ?? ALL.find((x) => x.key === key)
+  const s = routeFor(p).find((x) => x.key === key) ?? ALL_STAGES.find((x) => x.key === key)
   if (!s) return ''
   return [
     `${s.label}: ${s.what}`,

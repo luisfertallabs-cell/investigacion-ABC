@@ -1517,3 +1517,13 @@ select.authorship { width: auto; padding: 4px 26px 4px 10px; font-size: 13px; }
 .celebrate { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; border-color: var(--accent); background: var(--accent-soft, var(--surface)); animation: rise 0.5s var(--ease) both; }
 .celebrate .strong { font-family: 'EB Garamond', Georgia, serif; font-size: 19px; }
 @media (prefers-reduced-motion: reduce) { .celebrate { animation: none; } }
+
+/* Panel de investigación ------------------------------------------------------- */
+.panel-row { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.panel-row.stalled { border-color: var(--soon); }
+.panel-main { flex: 1; min-width: 240px; display: grid; gap: 6px; }
+.panel-main a.strong { color: var(--ink); }
+.panel-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.panel-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.soon-text { color: var(--soon); }
+@media (max-width: 640px) { .panel-side { align-items: flex-start; flex-direction: row; } }

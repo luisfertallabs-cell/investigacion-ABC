@@ -37,6 +37,7 @@ const Notices = lazy(() => import('./pages/Notices'))
 const DocEditor = lazy(() => import('./pages/DocEditor'))
 const Trash = lazy(() => import('./pages/Trash'))
 const Portfolio = lazy(() => import('./pages/Portfolio'))
+const ResearchPanel = lazy(() => import('./pages/ResearchPanel'))
 import { PresenceProvider } from './lib/presence'
 import { AssistantProvider } from './lib/assistant'
 import { NotificationsProvider } from './lib/notifications'
@@ -104,6 +105,7 @@ export default function App() {
         <Route path="/mensajes" element={<Messages />} />
         <Route path="/eliminados" element={<Trash />} />
         <Route path="/portafolio" element={<Portfolio />} />
+        <Route path="/panel-investigacion" element={<ResearchPanel />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>

@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase'
 import { initials } from '../lib/format'
 import { usePresence } from '../lib/presence'
 import { useNotifications } from '../lib/notifications'
+import { usePrograms } from '../lib/programs'
 import AssistantDrawer from './AssistantDrawer'
 import Badger, { type BadgerHandle } from './Badger'
 
@@ -20,7 +21,7 @@ const STUDY: Item[] = [
   { to: '/estudio/sistemas', icon: 'compass', label: 'Por sistemas' },
   { to: '/estudio/fuentes', icon: 'layers', label: 'Fuentes' },
 ]
-const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos|avisos|portafolio)/
+const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos|avisos|portafolio|panel-investigacion)/
 
 /** Estructura: barra lateral oscura con las dos ventanas (Estudio e Investigación) y lo general. */
 export default function Layout({ children }: { children: ReactNode }) {
@@ -31,6 +32,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [invites, setInvites] = useState(0)
   const [creating, setCreating] = useState(false)
   const brand = useRef<BadgerHandle>(null)
+  const { items: programs } = usePrograms(profile?.id)
+  const oversees = isCoordinator || (programs ?? []).some((p) => p.my?.role === 'admin' && p.my.status === 'aceptado')
   const mobileBrand = useRef<BadgerHandle>(null)
   const path = location.pathname
   const current: Space | null = path.startsWith('/estudio') ? 'estudio' : RESEARCH_PATHS.test(path) ? 'investigacion' : null
@@ -57,6 +60,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     { to: '/documentos', icon: 'doc', label: 'Documentos' },
     { to: '/congresos', icon: 'calendar', label: 'Congresos' },
     { to: '/portafolio', icon: 'star', label: 'Portafolio' },
+    ...(oversees ? [{ to: '/panel-investigacion', icon: 'pulse', label: 'Panel' }] : []),
   ]
   const general: Item[] = [
     { to: '/', icon: 'home', label: 'Inicio', end: true },

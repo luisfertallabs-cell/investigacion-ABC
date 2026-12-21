@@ -58,6 +58,38 @@ export interface ResearchCall {
   created_at: string
 }
 
+export interface ResearchTemplate {
+  id: string
+  program_id: string | null
+  stage: ProjectPhase | null
+  title: string
+  url: string
+  notes: string
+  created_by: string | null
+  created_at: string
+}
+
+export interface OverviewRow {
+  id: string
+  title: string
+  study_type: string | null
+  phase: ProjectPhase
+  status: ProjectStatus
+  color: string | null
+  blocker: string | null
+  created_at: string
+  last_activity_at: string | null
+  stall_weeks: number | null
+  target_date: string | null
+  admin_nudged_at: string | null
+  tasks_total: number
+  tasks_done: number
+  tasks_overdue: number
+  records: number
+  team: { id: string; name: string; order: number | null; role: string | null }[]
+  submission: string | null
+}
+
 export interface PortfolioItem {
   id: string
   user_id: string
