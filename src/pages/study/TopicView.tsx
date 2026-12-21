@@ -5,6 +5,7 @@ import { useAuth } from '../../lib/auth'
 import { ia } from '../../lib/ia'
 import { generateCards, monthLabel, saveAIRefs, uploadSource, verifySource } from '../../lib/study'
 import VerifyBadge from '../../components/study/VerifyBadge'
+import { StudyThisButton } from '../../components/study/Motivation'
 import { useAssistant, useAssistantTopic } from '../../lib/assistant'
 import { fmtDate } from '../../lib/format'
 import { loadProgress, setProgress, type TopicStatus } from '../../lib/progress'
@@ -79,6 +80,7 @@ export default function TopicView() {
               <Icon name="check" />{status === 'dominado' ? 'Dominado' : 'Marcar dominado'}
             </button>
           )}
+          <StudyThisButton target={{ plan_id: topic.plan_id, topic_id: topic.id, title: topic.title }} />
           <button className="btn ghost" onClick={() => assistant.show(`Sobre el tema ${topic.title}: `)}><Icon name="ask" />Preguntar</button>
           {editor && (
             <button className="btn quiet" aria-label="Eliminar tema" title="Eliminar tema" onClick={async () => {

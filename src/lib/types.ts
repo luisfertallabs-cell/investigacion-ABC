@@ -22,6 +22,8 @@ export interface Profile {
   phone?: string | null
   last_seen_at?: string | null
   follow_frequency?: 'semanal' | 'diario'
+  /** Meta diaria de estudio en minutos (migración 13). */
+  daily_goal_minutes?: number
   created_at: string
 }
 

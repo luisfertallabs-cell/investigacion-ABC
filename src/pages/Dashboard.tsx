@@ -8,6 +8,8 @@ import type { AgendaItem, CalendarEvent, Congress, Member, Project, StudyTopic, 
 import { monthKey } from '../lib/study'
 import { DateBox, Deadline, Empty, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
+import MotivationPanel from '../components/study/Motivation'
+import { studyItems, type StudyItem } from '../lib/studySchedule'
 import { computeFollowUp, type FollowItem } from '../lib/followup'
 import { loadFollowData } from '../lib/followupData'
 
@@ -26,6 +28,7 @@ export default function Dashboard() {
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [topics, setTopics] = useState<StudyTopic[]>([])
   const [due, setDue] = useState(0)
+  const [study, setStudy] = useState<StudyItem[]>([])
 
   async function load() {
     if (!profile) return
@@ -53,6 +56,7 @@ export default function Dashboard() {
     setEvents((ev.data as CalendarEvent[]) ?? [])
     setTopics((tp.data as StudyTopic[]) ?? [])
     setDue(cards.count ?? 0)
+    studyItems(isoDate(monday), sunday).then(setStudy)
     setProjects(ps)
     setTasks(ts)
     setCongresses(cs)
@@ -79,7 +83,7 @@ export default function Dashboard() {
   const todayIso = isoDate(today())
   const late = myTasks.filter((t) => t.due_date < todayIso)
   const lateAgenda = agenda.filter((a) => a.due_date && a.due_date < todayIso)
-  const weekCount = myTasks.filter((t) => t.due_date >= days[0] && t.due_date <= days[6]).length + agenda.filter((a) => a.due_date && a.due_date >= days[0]).length
+  const weekCount = myTasks.filter((t) => t.due_date >= days[0] && t.due_date <= days[6]).length + agenda.filter((a) => a.due_date && a.due_date >= days[0]).length + study.filter((x) => !x.done).length
   const daily = profile.follow_frequency === 'diario'
 
   const forMe = (id: number | null) => matchesUser(id, profile.specialty_id, profile.subspecialty_id, specialties)
@@ -135,6 +139,8 @@ export default function Dashboard() {
             )}
           </div>
 
+          <div style={{ marginTop: 22 }}><MotivationPanel /></div>
+
           {invites.length > 0 && (
             <section className="section">
               <div className="section-head"><h2>Invitaciones</h2></div>
@@ -163,6 +169,7 @@ export default function Dashboard() {
                 const ts = myTasks.filter((t) => t.due_date === d)
                 const ev = events.filter((e) => e.event_date === d)
                 const dl = deadlines.filter((c) => c.abstract_deadline === d)
+                const st = study.filter((x) => x.date === d)
                 return (
                   <div key={d} className={`week-day${d === todayIso ? ' today' : ''}`}>
                     <span className="wd">{wd.toLocaleDateString('es-MX', { weekday: 'short' }).replace('.', '')}</span>
@@ -170,6 +177,7 @@ export default function Dashboard() {
                     {ev.map((e) => <Link key={e.id} to="/agenda?v=calendario" className="week-item" style={{ ['--c' as string]: '#3e5a73' }}>{e.start_time ? `${e.start_time.slice(0, 5)} ` : ''}{e.title}</Link>)}
                     {ag.map((a) => <Link key={a.id} to="/agenda" className={`week-item cat-${a.category}`} title={a.notes}>{a.due_time ? `${a.due_time.slice(0, 5)} ` : ''}{a.title}</Link>)}
                     {ts.map((t) => <Link key={t.id} to={`/proyectos/${t.project_id}`} className="week-item" style={{ ['--c' as string]: t.color ?? '#1b4f7e' }} title={title(t.project_id)}>{t.title}</Link>)}
+                    {st.map((x) => <Link key={x.key} to={`/estudio/tema/${x.topicId}`} className={`week-item cat-estudio${x.done ? ' done' : ''}`} title={x.plan}>{x.title}</Link>)}
                     {dl.map((c) => <Link key={c.id} to="/congresos" className="week-item" style={{ ['--c' as string]: '#9a7440' }}>Cierre {c.acronym ?? c.name}</Link>)}
                   </div>
                 )

@@ -9,11 +9,13 @@ import { addDays, fmtDate, isoDate, parseDate, today } from '../../lib/format'
 import type { AgendaItem, CalendarEvent, Congress, Group, Project, Task } from '../../lib/types'
 import { Field, Modal, useToast } from '../ui'
 import { Icon } from '../Icon'
+import { studyItems, type StudyItem } from '../../lib/studySchedule'
 
-type Layer = 'eventos' | 'pendientes' | 'proyectos' | 'congresos'
+type Layer = 'eventos' | 'pendientes' | 'estudio' | 'proyectos' | 'congresos'
 const LAYERS: { id: Layer; label: string }[] = [
   { id: 'eventos', label: 'Grupos' },
   { id: 'pendientes', label: 'Mis pendientes' },
+  { id: 'estudio', label: 'Estudio' },
   { id: 'proyectos', label: 'Proyectos' },
   { id: 'congresos', label: 'Congresos' },
 ]
@@ -27,7 +29,7 @@ export default function CalendarView() {
   const people = useDirectory()
   const [month, setMonth] = useState(() => { const t = today(); return new Date(t.getFullYear(), t.getMonth(), 1) })
   const [selected, setSelected] = useState(isoDate(today()))
-  const [layers, setLayers] = useState<Layer[]>(['eventos', 'pendientes', 'proyectos', 'congresos'])
+  const [layers, setLayers] = useState<Layer[]>(['eventos', 'pendientes', 'estudio', 'proyectos', 'congresos'])
   const [groupFilter, setGroupFilter] = useState('')
   const [groups, setGroups] = useState<Group[]>([])
   const [myGroups, setMyGroups] = useState<string[]>([])
@@ -37,6 +39,7 @@ export default function CalendarView() {
   const [projects, setProjects] = useState<Project[]>([])
   const [congresses, setCongresses] = useState<Congress[]>([])
   const [editing, setEditing] = useState<Partial<CalendarEvent> | null>(null)
+  const [study, setStudy] = useState<StudyItem[]>([])
 
   // Cuadrícula de lunes a domingo que cubre el mes.
   const start = addDays(month, -((month.getDay() + 6) % 7))
@@ -67,6 +70,7 @@ export default function CalendarView() {
     ])
     setEvents((ev as CalendarEvent[]) ?? [])
     setAgenda((ag as AgendaItem[]) ?? [])
+    setStudy(await studyItems(from, to))
   }
 
   useEffect(() => { loadStatic() }, [profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,6 +89,9 @@ export default function CalendarView() {
     if (layers.includes('pendientes')) {
       agenda.forEach((a) => a.due_date && out.push({ key: `a${a.id}`, date: a.due_date, layer: 'pendientes', title: a.title, time: a.due_time, done: !!a.done_at, to: '/agenda' }))
     }
+    if (layers.includes('estudio')) {
+      study.forEach((x) => out.push({ key: x.key, date: x.date, layer: 'estudio', title: `Estudiar: ${x.title}`, sub: x.plan, done: x.done, to: `/estudio/tema/${x.topicId}` }))
+    }
     if (layers.includes('proyectos')) {
       tasks.forEach((t) => out.push({ key: `t${t.id}`, date: t.due_date, layer: 'proyectos', title: t.title, sub: projects.find((p) => p.id === t.project_id)?.title, done: !!t.done_at, to: `/proyectos/${t.project_id}` }))
     }
@@ -101,7 +108,7 @@ export default function CalendarView() {
       })
     }
     return out.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
-  }, [layers, events, agenda, tasks, projects, congresses, groupFilter, groups]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layers, events, agenda, study, tasks, projects, congresses, groupFilter, groups]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const byDay = useMemo(() => {
     const m = new Map<string, Entry[]>()

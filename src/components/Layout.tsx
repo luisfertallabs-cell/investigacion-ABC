@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Icon } from './Icon'
+import { TimerPill } from './study/Motivation'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { initials } from '../lib/format'
@@ -87,6 +88,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <div className="nav-label">General</div>
           {general.map(link)}
         </nav>
+        <div className="timer-slot"><TimerPill /></div>
         <NavLink to="/perfil" className="me">
           <span className="avatar">{initials(profile?.full_name ?? '')}</span>
           <div>
@@ -100,6 +102,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="mobile-top">
           <span className="mobile-brand"><img src="./sara.svg" alt="" />SARA</span>
           <div className="row" style={{ gap: 2 }}>
+            <TimerPill compact />
             <NavLink to="/avisos" className="icon-btn badge-host" aria-label="Avisos"><Icon name="bell" />{!!notices && <span className="count">{notices}</span>}</NavLink>
             <NavLink to="/asesor" className="icon-btn" aria-label="Conversaciones"><Icon name="ask" /></NavLink>
             {isCoordinator && <NavLink to="/equipo" className="icon-btn" aria-label="Equipo"><Icon name="user" /></NavLink>}

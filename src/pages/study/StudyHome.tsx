@@ -10,6 +10,7 @@ import { loadProgress, nextTopic, percent, type TopicStatus } from '../../lib/pr
 import type { StudyPlan, StudyTopic } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
+import MotivationPanel from '../../components/study/Motivation'
 
 export default function StudyHome() {
   const { profile } = useAuth()
@@ -62,6 +63,8 @@ export default function StudyHome() {
           <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />Nuevo plan</button>
         </div>
       </div>
+
+      <MotivationPanel />
 
       <div className="grid three stagger">
         <Link to="/estudio/repaso" className="card link stat">

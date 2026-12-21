@@ -39,6 +39,7 @@ const Trash = lazy(() => import('./pages/Trash'))
 import { PresenceProvider } from './lib/presence'
 import { AssistantProvider } from './lib/assistant'
 import { NotificationsProvider } from './lib/notifications'
+import { StudyTimerProvider } from './lib/studyTime'
 
 export default function App() {
   const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
@@ -67,6 +68,7 @@ export default function App() {
     <PresenceProvider uid={profile.id}>
     <NotificationsProvider uid={profile.id}>
     <AssistantProvider>
+    <StudyTimerProvider uid={profile.id} goal={profile.daily_goal_minutes}>
     <Layout>
       <Suspense fallback={<div className="skeleton" style={{ height: 120 }} />}>
       <Routes>
@@ -103,6 +105,7 @@ export default function App() {
       </Routes>
       </Suspense>
     </Layout>
+    </StudyTimerProvider>
     </AssistantProvider>
     </NotificationsProvider>
     </PresenceProvider>
