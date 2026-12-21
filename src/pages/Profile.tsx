@@ -7,8 +7,10 @@ import { Field, Segmented, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import { initials } from '../lib/format'
 import { loadDirectory } from '../lib/directory'
+import { setThemeChoice, themeChoice, type ThemeChoice } from '../lib/theme'
 
 export default function Profile() {
+  const [theme, setTheme] = useState<ThemeChoice>(themeChoice())
   const { profile, session, refreshProfile, signOut, isCoordinator, specialtyName } = useAuth()
   const toast = useToast()
   const [draft, setDraft] = useState<ProfileDraft>({
@@ -69,6 +71,12 @@ export default function Profile() {
           <h2 style={{ marginBottom: 18 }}>Seguimiento</h2>
           <Field label="Avisos y recordatorios" hint="Semanal reúne clases, guardias, tareas y avisos del equipo en el resumen de la semana">
             <Segmented value={freq} options={[{ value: 'semanal', label: 'Semanal' }, { value: 'diario', label: 'Diario' }]} onChange={setFreq} />
+          </Field>
+        </div>
+        <div className="card">
+          <h2 style={{ marginBottom: 18 }}>Apariencia</h2>
+          <Field label="Tema" hint="Se guarda en este dispositivo">
+            <Segmented value={theme} options={[{ value: 'sistema', label: 'Automático' }, { value: 'claro', label: 'Claro' }, { value: 'oscuro', label: 'Oscuro' }]} onChange={(v) => { setTheme(v); setThemeChoice(v) }} />
           </Field>
         </div>
         <div className="row" style={{ gridColumn: '1 / -1', justifyContent: 'flex-end' }}>

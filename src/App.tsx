@@ -19,8 +19,6 @@ const Team = lazy(() => import('./pages/Team'))
 import Setup from './pages/Setup'
 const Agenda = lazy(() => import('./pages/Agenda'))
 const Advisor = lazy(() => import('./pages/Advisor'))
-const Patients = lazy(() => import('./pages/Patients'))
-const PatientDetail = lazy(() => import('./pages/PatientDetail'))
 const ProjectWizard = lazy(() => import('./pages/ProjectWizard'))
 const FollowUp = lazy(() => import('./pages/FollowUp'))
 const StudyHome = lazy(() => import('./pages/study/StudyHome'))
@@ -47,7 +45,7 @@ export default function App() {
 
   if (!isConfigured) return <Setup />
   if (!dbReady) return <Setup database />
-  if (loading) return <div className="splash"><img src="./favicon.png" alt="" /></div>
+  if (loading) return <div className="splash"><img src="./sara.svg" alt="" /></div>
   if (recovering) return <UpdatePassword />
 
   if (!session) {
@@ -61,7 +59,7 @@ export default function App() {
     )
   }
 
-  if (!profile) return <div className="splash"><img src="./favicon.png" alt="" /></div>
+  if (!profile) return <div className="splash"><img src="./sara.svg" alt="" /></div>
   if (!profile.full_name || !profile.specialty_id || !profile.birth_date || !profile.gender) return <Onboarding />
 
   return (
@@ -78,8 +76,8 @@ export default function App() {
         <Route path="/proyectos/:id" element={<ProjectDetail />} />
         <Route path="/proyectos/:id/editar" element={<ProjectEditor />} />
         <Route path="/agenda" element={<Agenda />} />
-        <Route path="/pacientes" element={<Patients />} />
-        <Route path="/pacientes/:id" element={<PatientDetail />} />
+        {/* Pacientes queda fuera por ahora: será otro pilar. Los datos se conservan. */}
+        <Route path="/pacientes/*" element={<Navigate to="/" replace />} />
         <Route path="/asesor" element={<Advisor />} />
         <Route path="/tareas" element={<Tasks />} />
         <Route path="/congresos" element={<Congresses />} />
