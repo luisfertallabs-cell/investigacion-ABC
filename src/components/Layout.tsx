@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Icon } from './Icon'
+import { TimerPill } from './study/Motivation'
+import CreateSheet from './capture/CreateSheet'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { initials } from '../lib/format'
@@ -14,6 +16,7 @@ interface Item { to: string; icon: string; label: string; end?: boolean; count?:
 const STUDY: Item[] = [
   { to: '/estudio', icon: 'book', label: 'Plan de estudio', end: true },
   { to: '/estudio/repaso', icon: 'cards', label: 'Repaso' },
+  { to: '/estudio/sistemas', icon: 'compass', label: 'Por sistemas' },
   { to: '/estudio/fuentes', icon: 'layers', label: 'Fuentes' },
 ]
 const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos|avisos)/
@@ -25,6 +28,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { unread: notices } = useNotifications()
   const location = useLocation()
   const [invites, setInvites] = useState(0)
+  const [creating, setCreating] = useState(false)
   const path = location.pathname
   const current: Space | null = path.startsWith('/estudio') ? 'estudio' : RESEARCH_PATHS.test(path) ? 'investigacion' : null
   const [space, setSpace] = useState<Space>(() => (localStorage.getItem('ventana') as Space) || 'investigacion')
@@ -80,12 +84,14 @@ export default function Layout({ children }: { children: ReactNode }) {
           <Link to="/estudio" className={space === 'estudio' ? 'on' : ''} role="tab" aria-selected={space === 'estudio'}><Icon name="book" />Estudio</Link>
           <Link to="/proyectos" className={space === 'investigacion' ? 'on' : ''} role="tab" aria-selected={space === 'investigacion'}><Icon name="folder" />Investigación</Link>
         </div>
+        <button type="button" className="create-btn" onClick={() => setCreating(true)}><span className="fab-dot"><Icon name="plus" /></span>Crear</button>
         <nav className="nav">
           <div className="nav-label">{space === 'estudio' ? 'Estudio' : 'Investigación'}</div>
           {spaceItems.map(link)}
           <div className="nav-label">General</div>
           {general.map(link)}
         </nav>
+        <div className="timer-slot"><TimerPill /></div>
         <NavLink to="/perfil" className="me">
           <span className="avatar">{initials(profile?.full_name ?? '')}</span>
           <div>
@@ -99,6 +105,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="mobile-top">
           <span className="mobile-brand"><img src="./sara.svg" alt="" />SARA</span>
           <div className="row" style={{ gap: 2 }}>
+            <TimerPill compact />
             <NavLink to="/avisos" className="icon-btn badge-host" aria-label="Avisos"><Icon name="bell" />{!!notices && <span className="count">{notices}</span>}</NavLink>
             <NavLink to="/asesor" className="icon-btn" aria-label="Conversaciones"><Icon name="ask" /></NavLink>
             {isCoordinator && <NavLink to="/equipo" className="icon-btn" aria-label="Equipo"><Icon name="user" /></NavLink>}
@@ -116,11 +123,13 @@ export default function Layout({ children }: { children: ReactNode }) {
       <nav className="tabbar">
         <NavLink to="/" end><Icon name="home" />Inicio</NavLink>
         <NavLink to="/agenda"><Icon name="agenda" />Agenda</NavLink>
+        <button type="button" className="tab-create" onClick={() => setCreating(true)} aria-label="Crear"><span className="fab-dot"><Icon name="plus" /></span>Crear</button>
         <NavLink to="/estudio" className={() => (current === 'estudio' ? 'active' : '')}><Icon name="book" />Estudio</NavLink>
         <NavLink to="/proyectos" className={() => (current === 'investigacion' ? 'active' : '')}><Icon name="folder" />Investigación{!!invites && <span className="count">{invites}</span>}</NavLink>
         <NavLink to="/comunidad" className={() => (/^\/(comunidad|mensajes)/.test(path) ? 'active' : '')}><Icon name="users" />Comunidad{!!unread && <span className="count">{unread}</span>}</NavLink>
       </nav>
       <AssistantDrawer />
+      {creating && <CreateSheet onClose={() => setCreating(false)} />}
     </div>
   )
 }

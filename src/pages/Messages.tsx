@@ -8,6 +8,7 @@ import { initials } from '../lib/format'
 import type { DirectMessage } from '../lib/types'
 import { Empty, Modal, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
+import CaptureTools, { appendText } from '../components/capture/CaptureTools'
 
 function when(ts: string) {
   const d = new Date(ts)
@@ -140,6 +141,7 @@ export default function Messages() {
               </div>
               <form className="composer" onSubmit={send}>
                 <textarea className="textarea" rows={1} placeholder="Escribe un mensaje" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} />
+                <CaptureTools onText={(t) => setDraft((p) => appendText(p, t))} />
                 <button className="btn primary" disabled={!draft.trim()} aria-label="Enviar"><Icon name="send" /></button>
               </form>
             </div>

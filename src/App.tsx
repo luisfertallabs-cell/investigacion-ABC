@@ -27,6 +27,7 @@ const TopicView = lazy(() => import('./pages/study/TopicView'))
 const Review = lazy(() => import('./pages/study/Review'))
 const QuizView = lazy(() => import('./pages/study/QuizView'))
 const Sources = lazy(() => import('./pages/study/Sources'))
+const Systems = lazy(() => import('./pages/study/Systems'))
 const References = lazy(() => import('./pages/References'))
 const Documents = lazy(() => import('./pages/Documents'))
 const Community = lazy(() => import('./pages/Community'))
@@ -38,6 +39,7 @@ const Trash = lazy(() => import('./pages/Trash'))
 import { PresenceProvider } from './lib/presence'
 import { AssistantProvider } from './lib/assistant'
 import { NotificationsProvider } from './lib/notifications'
+import { StudyTimerProvider } from './lib/studyTime'
 
 export default function App() {
   const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
@@ -66,6 +68,7 @@ export default function App() {
     <PresenceProvider uid={profile.id}>
     <NotificationsProvider uid={profile.id}>
     <AssistantProvider>
+    <StudyTimerProvider uid={profile.id} goal={profile.daily_goal_minutes}>
     <Layout>
       <Suspense fallback={<div className="skeleton" style={{ height: 120 }} />}>
       <Routes>
@@ -89,6 +92,7 @@ export default function App() {
         <Route path="/estudio/repaso" element={<Review />} />
         <Route path="/estudio/evaluacion/:id" element={<QuizView />} />
         <Route path="/estudio/fuentes" element={<Sources />} />
+        <Route path="/estudio/sistemas" element={<Systems />} />
         <Route path="/referencias" element={<References />} />
         <Route path="/documentos" element={<Documents />} />
         <Route path="/documentos/:id" element={<DocEditor />} />
@@ -101,6 +105,7 @@ export default function App() {
       </Routes>
       </Suspense>
     </Layout>
+    </StudyTimerProvider>
     </AssistantProvider>
     </NotificationsProvider>
     </PresenceProvider>

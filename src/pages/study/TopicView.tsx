@@ -3,9 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { ia } from '../../lib/ia'
-import { generateCards, monthLabel, saveAIRefs, uploadSource } from '../../lib/study'
+import { generateCards, monthLabel, saveAIRefs, uploadSource, verifySource } from '../../lib/study'
+import VerifyBadge from '../../components/study/VerifyBadge'
+import { StudyThisButton } from '../../components/study/Motivation'
 import { useAssistant, useAssistantTopic } from '../../lib/assistant'
 import { fmtDate } from '../../lib/format'
+import { loadProgress, setProgress, type TopicStatus } from '../../lib/progress'
 import type { Flashcard, Presentation, Quiz, QuizQuestion, Slide, StudySource, StudyTopic } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
@@ -13,6 +16,7 @@ import { Icon } from '../../components/Icon'
 import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
 import SlideDeck, { outline } from '../../components/study/SlideDeck'
 import RefManager from '../../components/refs/RefManager'
+import CaptureTools, { appendText } from '../../components/capture/CaptureTools'
 
 type Tab = 'guia' | 'tarjetas' | 'presentacion' | 'practica' | 'fuentes' | 'referencias'
 const TABS: { value: Tab; label: string }[] = [
@@ -32,6 +36,8 @@ export default function TopicView() {
   const [subs, setSubs] = useState<StudyTopic[]>([])
   const [editor, setEditor] = useState(false)
   const [tab, setTab] = useState<Tab>('guia')
+  const [status, setStatus] = useState<TopicStatus | null>(null)
+  const toastTop = useToast()
   const assistant = useAssistant()
   useAssistantTopic(topic?.id, topic?.title)
 
@@ -45,6 +51,15 @@ export default function TopicView() {
     ])
     setSubs((s as StudyTopic[]) ?? [])
     setEditor(!!can)
+    setStatus((await loadProgress([data.plan_id])).get(data.id) ?? null)
+  }
+  const toggleStatus = async () => {
+    const was = status
+    const now: TopicStatus | null = status === 'dominado' ? null : 'dominado'
+    setStatus(now)
+    const err = await setProgress(String(id), now)
+    if (err) { toastTop(err); setStatus(was) }
+    else if (now) toastTop('Tema dominado; tu avance del plan se actualizó')
   }
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -61,6 +76,12 @@ export default function TopicView() {
           {topic.summary && <p className="muted" style={{ marginTop: 8, maxWidth: 720 }}>{topic.summary}</p>}
         </div>
         <div className="row">
+          {!topic.parent_id && (
+            <button className={`btn ${status === 'dominado' ? 'primary' : 'ghost'}`} onClick={toggleStatus} aria-pressed={status === 'dominado'}>
+              <Icon name="check" />{status === 'dominado' ? 'Dominado' : 'Marcar dominado'}
+            </button>
+          )}
+          <StudyThisButton target={{ plan_id: topic.plan_id, topic_id: topic.id, title: topic.title }} />
           <button className="btn ghost" onClick={() => assistant.show(`Sobre el tema ${topic.title}: `)}><Icon name="ask" />Preguntar</button>
           {editor && (
             <button className="btn quiet" aria-label="Eliminar tema" title="Eliminar tema" onClick={async () => {
@@ -116,7 +137,7 @@ function GuideTab({ topic, editor, onSaved }: { topic: StudyTopic; editor: boole
   if (busy) return <div className="thinking"><span />Investigando guías y artículos recientes y redactando la guía. Puede tardar un par de minutos.</div>
   if (editing) return (
     <div className="stack">
-      <textarea className="textarea" rows={22} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="field-capture"><textarea className="textarea" rows={22} value={text} onChange={(e) => setText(e.target.value)} /><CaptureTools onText={(t) => setText((p) => appendText(p, t, '\n\n'))} /></div>
       <div className="row"><button className="btn primary" onClick={async () => { await supabase.from('study_topics').update({ guide: text }).eq('id', topic.id); setEditing(false); onSaved() }}>Guardar</button><button className="btn ghost" onClick={() => setEditing(false)}>Cancelar</button></div>
     </div>
   )
@@ -215,8 +236,8 @@ function ManualCard({ topic, onClose, onSaved }: { topic: StudyTopic; onClose: (
   }
   return (
     <Modal title="Nueva tarjeta" onClose={onClose} footer={<><button className="btn ghost" disabled={!front.trim() || !back.trim()} onClick={() => save(true)}>Guardar y otra</button><button className="btn primary" disabled={!front.trim() || !back.trim()} onClick={() => save(false)}>Guardar</button></>}>
-      <Field label="Frente" full><textarea className="textarea" rows={3} autoFocus value={front} onChange={(e) => setFront(e.target.value)} /></Field>
-      <Field label="Reverso" full><textarea className="textarea" rows={4} value={back} onChange={(e) => setBack(e.target.value)} /></Field>
+      <Field label="Frente" full><div className="field-capture"><textarea className="textarea" rows={3} autoFocus value={front} onChange={(e) => setFront(e.target.value)} /><CaptureTools onText={(t) => setFront((p) => appendText(p, t))} /></div></Field>
+      <Field label="Reverso" full><div className="field-capture"><textarea className="textarea" rows={4} value={back} onChange={(e) => setBack(e.target.value)} /><CaptureTools onText={(t) => setBack((p) => appendText(p, t))} /></div></Field>
     </Modal>
   )
 }
@@ -319,6 +340,7 @@ function PracticeTab({ topic, subs, editor }: { topic: StudyTopic; subs: StudyTo
 
 function SourcesTab({ topic }: { topic: StudyTopic }) {
   const toast = useToast()
+  const { profile } = useAuth()
   const [list, setList] = useState<StudySource[] | null>(null)
   const [status, setStatus] = useState('')
   const load = () => supabase.from('study_sources').select('*').eq('topic_id', topic.id).order('created_at').then(({ data }) => setList((data as StudySource[]) ?? []))
@@ -326,7 +348,13 @@ function SourcesTab({ topic }: { topic: StudyTopic }) {
 
   const upload = async (files: FileList | null) => {
     for (const f of Array.from(files ?? [])) {
-      try { await uploadSource(f, { topic_id: topic.id, plan_id: topic.plan_id }, setStatus); toast(`${f.name} listo`) } catch (e) { toast((e as Error).message) }
+      try {
+        const r = await uploadSource(f, { topic_id: topic.id, plan_id: topic.plan_id }, setStatus)
+        load()
+        setStatus(`Verificando ${f.name} con búsqueda web`)
+        const v = await verifySource(r.id)
+        toast(v.error ? `${f.name} listo, sin verificar (${v.error})` : `${f.name}: ${v.status === 'verificada' ? 'verificada' : v.status === 'dudosa' ? 'dudosa, no se usará' : 'con observaciones'}`)
+      } catch (e) { toast((e as Error).message) }
     }
     setStatus(''); load()
   }
@@ -342,7 +370,10 @@ function SourcesTab({ topic }: { topic: StudyTopic }) {
           {list.map((s) => (
             <div key={s.id} className="list-row">
               <div><div className="strong">{s.title}</div><div className="tiny muted">{s.kind.toUpperCase()}{s.pages ? `, ${s.pages} páginas` : ''}</div></div>
-              <Link to={`/estudio/fuentes?plan=${topic.plan_id}`} className="btn quiet sm">Abrir</Link>
+              <span className="row" style={{ gap: 4 }}>
+                <VerifyBadge source={s} canVerify={s.user_id === profile?.id} onDone={load} />
+                <Link to={`/estudio/fuentes?plan=${topic.plan_id}`} className="btn quiet sm">Abrir</Link>
+              </span>
             </div>
           ))}
         </div>

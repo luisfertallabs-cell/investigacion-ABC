@@ -7,6 +7,7 @@ import { initials } from '../../lib/format'
 import type { AdvisorMessage } from '../../lib/types'
 import { Markdown } from '../Markdown'
 import { Icon } from '../Icon'
+import CaptureTools, { appendText } from '../capture/CaptureTools'
 
 const PERSONAL = [
   '¿Qué tengo esta semana y qué debo priorizar?',
@@ -139,6 +140,7 @@ export default function AdvisorChat({ threadId, projectId, onThread, initialDraf
           onKeyDown={onKey}
           disabled={busy}
         />
+        <CaptureTools onText={(t) => setDraft((p) => appendText(p, t))} />
         <button className="btn primary" disabled={busy || !draft.trim()} aria-label="Enviar"><Icon name="send" /></button>
       </form>
     </div>

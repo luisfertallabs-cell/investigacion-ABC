@@ -5,8 +5,9 @@ import { useAuth } from '../../lib/auth'
 import { ia } from '../../lib/ia'
 import { monthKey, monthLabel } from '../../lib/study'
 import { fmtDate } from '../../lib/format'
+import { loadProgress, nextTopic, percent, setProgress, type TopicStatus } from '../../lib/progress'
 import type { Quiz, QuizQuestion, StudyPlan, StudyTopic } from '../../lib/types'
-import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
+import { Empty, Field, Modal, Progress, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 
 export default function PlanView() {
@@ -21,6 +22,7 @@ export default function PlanView() {
   const [editor, setEditor] = useState(false)
   const [adding, setAdding] = useState<string | null>(null)
   const [busyMonth, setBusyMonth] = useState('')
+  const [progress, setProg] = useState<Map<string, TopicStatus>>(new Map())
 
   const load = async () => {
     const { data: p } = await supabase.from('study_plans').select('*').eq('id', id).maybeSingle()
@@ -32,6 +34,7 @@ export default function PlanView() {
       supabase.rpc('can_edit_plan', { p: id }),
     ])
     setTopics((ts as StudyTopic[]) ?? [])
+    setProg(await loadProgress([String(id)]))
     setQuizzes((qs as Quiz[]) ?? [])
     setEditor(!!can)
     if (p.program_id) {
@@ -52,6 +55,15 @@ export default function PlanView() {
   }, [topics])
   const subsOf = (pid: string) => topics.filter((t) => t.parent_id === pid)
   const current = monthKey()
+  const stats = percent(topics, progress)
+  const next = nextTopic(topics, progress)
+  const toggle = async (t: StudyTopic) => {
+    const was = progress.get(t.id)
+    const now: TopicStatus | null = was === 'dominado' ? null : 'dominado'
+    setProg((m) => { const c = new Map(m); if (now) c.set(t.id, now); else c.delete(t.id); return c })
+    const err = await setProgress(t.id, now)
+    if (err) { toast(err); setProg((m) => { const c = new Map(m); if (was) c.set(t.id, was); else c.delete(t.id); return c }) }
+  }
 
   const monthlyExam = async (month: string, list: StudyTopic[]) => {
     setBusyMonth(month)
@@ -92,6 +104,19 @@ export default function PlanView() {
         </div>
       </div>
 
+      {stats.total > 0 && (
+        <div className="card plan-progress">
+          <div>
+            <div className="small muted">Tu avance</div>
+            <div className="plan-progress-n"><b>{stats.pct}%</b><span className="small muted">{stats.done} de {stats.total} temas dominados</span></div>
+            <Progress value={stats.pct} />
+          </div>
+          {next ? (
+            <Link to={`/estudio/tema/${next.id}`} className="btn primary"><Icon name="arrow" />Siguiente: {next.title}</Link>
+          ) : <span className="chip ok">Plan completo</span>}
+        </div>
+      )}
+
       {!months.length ? <Empty icon="book">Este plan aún no tiene temas{editor ? '; agrégalos con el botón Tema' : ''}</Empty> : (
         <div className="stack" style={{ gap: 28 }}>
           {months.map(([m, list]) => (
@@ -107,12 +132,14 @@ export default function PlanView() {
               </div>
               <div className="list">
                 {list.map((t) => (
-                  <Link key={t.id} to={`/estudio/tema/${t.id}`} className="list-row">
-                    <div style={{ minWidth: 0 }}>
+                  <Link key={t.id} to={`/estudio/tema/${t.id}`} className={`list-row${progress.get(t.id) === 'dominado' ? ' mastered' : ''}`}>
+                    <button type="button" className={`task-check${progress.get(t.id) === 'dominado' ? ' on' : ''}`} aria-label={progress.get(t.id) === 'dominado' ? 'Quitar de dominados' : 'Marcar como dominado'} title="Dominado"
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggle(t) }}>{progress.get(t.id) === 'dominado' && <Icon name="check" />}</button>
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <div className="strong">{t.title}</div>
                       {subsOf(t.id).length > 0 && <div className="small muted clamp">{subsOf(t.id).map((s) => s.title).join(', ')}</div>}
                     </div>
-                    <span className="row tiny muted" style={{ gap: 8 }}>{t.guide ? 'Guía lista' : ''}<Icon name="chevron" /></span>
+                    <span className="row tiny muted" style={{ gap: 8 }}>{next?.id === t.id ? <span className="chip brand">Siguiente</span> : t.guide ? 'Guía lista' : ''}<Icon name="chevron" /></span>
                   </Link>
                 ))}
               </div>

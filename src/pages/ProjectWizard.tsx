@@ -13,6 +13,7 @@ import { Icon } from '../components/Icon'
 import ProposalView from '../components/ProposalView'
 import { Feasibility, PhaseAssign, RoadmapPreview, StudyPicker, insertRoadmap } from '../components/project/Roadmap'
 import { Linkify } from '../components/TaskItem'
+import CaptureTools, { appendText } from '../components/capture/CaptureTools'
 
 const STEPS = ['Idea', 'Diseño', 'Meta', 'Equipo', 'Ruta']
 
@@ -177,7 +178,7 @@ export default function ProjectWizard() {
               <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Fuga anastomótica en colectomía laparoscópica" autoFocus />
             </Field>
             <Field label="Cuéntala con tus palabras" hint="Qué observaste, qué quieres saber y con qué pacientes o datos cuentas. Nunca nombres ni expedientes.">
-              <textarea className="textarea" rows={5} value={summary} onChange={(e) => setSummary(e.target.value)} />
+              <div className="field-capture"><textarea className="textarea" rows={5} value={summary} onChange={(e) => setSummary(e.target.value)} /><CaptureTools onText={(t) => setSummary((p) => appendText(p, t))} /></div>
             </Field>
             <div className="form-grid">
               <Field label="Área">

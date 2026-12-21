@@ -24,6 +24,7 @@ import { DOC_KIND_LABEL } from '../components/docs/DocsList'
 import RefManager from '../components/refs/RefManager'
 import { Empty, Field, Modal, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
+import CaptureTools from '../components/capture/CaptureTools'
 
 interface DocRow {
   id: string
@@ -391,6 +392,7 @@ function Toolbar({ editor, onCite, onDraft, onWord, onExportDocx, onPrint, onCop
       <span className="tb-sep" />
       <button type="button" className="btn sm" onMouseDown={(e) => e.preventDefault()} onClick={onCite}><Icon name="cite" /> Citar</button>
       <button type="button" className="btn sm" onMouseDown={(e) => e.preventDefault()} onClick={onDraft}><Icon name="pen" /> Redactar</button>
+      <span onMouseDown={(e) => e.preventDefault()}><CaptureTools onText={(t) => editor.chain().focus().insertContent(`${t} `).run()} /></span>
       <span className="grow" />
       <div className="tb-more">
         <button type="button" className="btn sm ghost" onClick={() => setMore(!more)} aria-expanded={more}>Archivo <Icon name="chevron" /></button>

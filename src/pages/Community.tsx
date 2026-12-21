@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { useDirectory } from '../lib/directory'
 import { usePresence } from '../lib/presence'
-import { usePrograms, type MyProgram } from '../lib/programs'
+import { usePrograms, useProgramAdmins, type MyProgram } from '../lib/programs'
 import { fmtDate, initials } from '../lib/format'
 import { Empty, Field, Modal, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
@@ -34,11 +34,14 @@ function Programs() {
   const toast = useToast()
   const nav = useNavigate()
   const { items, reload } = usePrograms(profile?.id)
+  const { admins } = useProgramAdmins()
   const [creating, setCreating] = useState(false)
+  const [joining, setJoining] = useState<MyProgram | null>(null)
+  const asksClasses = profile?.residency_year === 3 || profile?.residency_year === 4
 
-  const join = async (p: MyProgram) => {
-    const { error } = await supabase.from('program_members').insert({ program_id: p.id, user_id: profile!.id })
-    if (error) toast(error.message); else { toast(p.open ? `Te diste de alta en ${p.name}` : 'Solicitud enviada a quien administra el programa'); reload() }
+  const join = async (p: MyProgram, wants: boolean | null = null) => {
+    const { error } = await supabase.from('program_members').insert({ program_id: p.id, user_id: profile!.id, wants_classes: wants })
+    if (error) toast(error.message); else { toast(p.open ? `Te diste de alta en ${p.name}` : 'Solicitud enviada a quien administra el programa'); setJoining(null); reload() }
   }
   const leave = async (p: MyProgram) => {
     if (!confirm(`¿Salir de ${p.name}?`)) return
@@ -62,11 +65,12 @@ function Programs() {
           {[specialties.find((s) => s.id === p.specialty_id)?.name, p.start_date ? `${fmtDate(p.start_date, { month: 'short', year: 'numeric' })} al ${fmtDate(p.end_date, { month: 'short', year: 'numeric' })}` : ''].filter(Boolean).join(', ')}
         </div>
         {p.description && <p className="small" style={{ marginTop: 6 }}>{p.description}</p>}
+        <p className="tiny muted" style={{ marginTop: 6 }}>{admins.get(p.id)?.length ? `Administran: ${admins.get(p.id)!.map((a) => a.full_name).join(', ')}` : 'Sin administrador'}</p>
       </div>
       <div className="row">
-        {!p.my && <button className="btn primary sm" onClick={() => join(p)}>{p.open ? 'Darme de alta' : 'Solicitar'}</button>}
+        {!p.my && <button className="btn primary sm" onClick={() => (asksClasses ? setJoining(p) : join(p))}>{p.open ? 'Darme de alta' : 'Solicitar'}</button>}
         {p.my?.status === 'aceptado' && <Link className="btn ghost sm" to={`/comunidad/${p.id}`}>Abrir</Link>}
-        {p.my && !(p.my.role === 'admin' && p.created_by === profile?.id) && <button className="btn quiet sm" onClick={() => leave(p)}>{p.my.status === 'solicitado' ? 'Retirar' : 'Salir'}</button>}
+        {p.my && <button className="btn quiet sm" onClick={() => leave(p)}>{p.my.status === 'solicitado' ? 'Retirar' : 'Salir'}</button>}
       </div>
     </div>
   )
@@ -86,6 +90,12 @@ function Programs() {
           <div className="section-head"><h2>Disponibles</h2></div>
           <div className="stack">{others.map(card)}</div>
         </section>
+      )}
+      {joining && (
+        <Modal title={joining.name} onClose={() => setJoining(null)}
+          footer={<><button className="btn ghost" onClick={() => join(joining, false)}>No por ahora</button><button className="btn primary" onClick={() => join(joining, true)}>Sí, quiero dar clases</button></>}>
+          <p className="small">En el programa los R1 y R2 se reparten las clases por igual. Como R{profile?.residency_year} es opcional: ¿quieres que SARA también te incluya en el reparto? Puedes cambiarlo después en la pestaña Clases del programa.</p>
+        </Modal>
       )}
       {creating && <NewProgram onClose={() => setCreating(false)} onCreated={(id) => { reload(); nav(`/comunidad/${id}`) }} isCoordinator={isCoordinator} />}
     </div>
@@ -121,7 +131,7 @@ function NewProgram({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         <Field label="Inicio"><input type="date" className="input" value={f.start_date} onChange={(e) => setF({ ...f, start_date: e.target.value })} /></Field>
         <Field label="Fin"><input type="date" className="input" value={f.end_date} onChange={(e) => setF({ ...f, end_date: e.target.value })} /></Field>
       </div>
-      <p className="tiny muted" style={{ marginTop: 10 }}>Quedas como administrador. Quien se registre podrá elegir este programa en su registro.</p>
+      <p className="tiny muted" style={{ marginTop: 10 }}>Quedas como integrante; para administrarlo pide el código de autorización desde el programa. Quien se registre podrá elegir este programa en su registro.</p>
     </Modal>
   )
 }

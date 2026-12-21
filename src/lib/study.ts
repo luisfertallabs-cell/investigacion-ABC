@@ -153,3 +153,9 @@ export async function saveAIRefs(refs: Record<string, unknown>[], target: { topi
   const { error } = await supabase.from('refs').insert(rows)
   return error ? 0 : rows.length
 }
+
+/** Verifica con IA y búsqueda web que la fuente exista, sea confiable y sirva para su plan. */
+export async function verifySource(sourceId: string) {
+  const r = await ia<{ status: string; note: string }>('verify_source', { source_id: sourceId })
+  return r.error !== undefined ? { error: r.error } : { status: r.data.status, note: r.data.note }
+}

@@ -11,6 +11,10 @@ import { Icon } from '../components/Icon'
 import { useDirectory } from '../lib/directory'
 import CalendarView from '../components/agenda/CalendarView'
 import ScheduleImport, { type SchedulePerson } from '../components/ScheduleImport'
+import { dueCards, studyItems, type StudyItem } from '../lib/studySchedule'
+import { setProgress } from '../lib/progress'
+import { addDays } from '../lib/format'
+import CaptureTools, { appendText } from '../components/capture/CaptureTools'
 
 type View = 'pendientes' | 'calendario'
 type Filter = AgendaCategory | 'todas'
@@ -59,6 +63,8 @@ function Pendientes() {
   const [quickCat, setQuickCat] = useState<AgendaCategory>('dia')
   const [editing, setEditing] = useState<Partial<AgendaItem> | null>(null)
   const [showDone, setShowDone] = useState(false)
+  const [study, setStudy] = useState<StudyItem[]>([])
+  const [cards, setCards] = useState(0)
 
   async function load() {
     if (!profile) return
@@ -71,6 +77,16 @@ function Pendientes() {
     const ids = ms.filter((m) => m.status === 'aceptado').map((m) => m.project_id)
     const ts = await tasksFor(ids)
     setTasks(ts.filter((t) => !t.done_at && isMine(t, profile.id)))
+    const t0 = today()
+    const [si, dc] = await Promise.all([studyItems(isoDate(new Date(t0.getFullYear(), t0.getMonth(), 1)), isoDate(addDays(t0, 3))), dueCards()])
+    setStudy(si.filter((x) => !x.done))
+    setCards(dc)
+  }
+
+  async function onStudyDone(x: StudyItem) {
+    setStudy((all) => all.filter((y) => y.key !== x.key))
+    const err = await setProgress(x.topicId, 'dominado')
+    if (err) { toast(err); load() } else toast('Tema dominado')
   }
   useEffect(() => { load() }, [profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -167,6 +183,7 @@ function Pendientes() {
             {AGENDA_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         )}
+        <CaptureTools photo={false} onText={(t) => setQuick((p) => appendText(p, t))} />
         <button type="button" className="icon-btn" onClick={() => setEditing({ title: quick, category: filter === 'todas' ? quickCat : filter, due_date: isoDate(today()), notes: '' })} aria-label="Más detalles"><Icon name="edit" /></button>
       </form>
       {hint && <div className="tiny muted" style={{ margin: '-14px 0 22px 4px' }}>{hint}</div>}
@@ -187,7 +204,33 @@ function Pendientes() {
         </section>
       )}
 
-      {!pending.length && !showTasks ? <Empty icon="check">{scoped.length ? 'Todo tachado' : 'Sin pendientes'}</Empty> : (
+      {filter === 'todas' && (study.length > 0 || cards > 0) && (
+        <section className="section" style={{ marginTop: 0, marginBottom: 30 }}>
+          <div className="section-head"><h2>Estudio</h2><Link to="/estudio">Plan</Link></div>
+          <div className="stack stagger">
+            {cards > 0 && (
+              <div className="agenda-item">
+                <span className="task-check" aria-hidden />
+                <i className="dot cat-estudio" />
+                <Link to="/estudio/repaso" className="agenda-title" style={{ color: 'inherit' }}>Repasar {cards} {cards === 1 ? 'tarjeta' : 'tarjetas'}</Link>
+                <span className="chip">Hoy</span>
+              </div>
+            )}
+            {study.slice(0, 5).map((x) => (
+              <div key={x.key} className="agenda-item">
+                <button className="task-check" onClick={() => onStudyDone(x)} aria-label="Marcar como dominado" />
+                <i className="dot cat-estudio" />
+                <Link to={`/estudio/tema/${x.topicId}`} className="agenda-title" style={{ color: 'inherit' }}>
+                  <span>{x.title}</span><span className="tiny muted agenda-sub">{x.plan}</span>
+                </Link>
+                <Deadline date={x.date} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!pending.length && !showTasks && !study.length && !cards ? <Empty icon="check">{scoped.length ? 'Todo tachado' : 'Sin pendientes'}</Empty> : (
         groups.filter((g) => g.items.length).map((g) => (
           <section key={g.label} className="section" style={{ marginTop: 0, marginBottom: 28 }}>
             <div className="section-head"><h2>{g.label}</h2><span className="muted small">{g.items.length}</span></div>
@@ -260,7 +303,7 @@ function Pendientes() {
             <Field label="Fecha"><input className="input" type="date" value={editing.due_date ?? ''} onChange={(e) => setEditing({ ...editing, due_date: e.target.value })} /></Field>
             <Field label="Hora"><input className="input" type="time" value={editing.due_time?.slice(0, 5) ?? ''} onChange={(e) => setEditing({ ...editing, due_time: e.target.value })} /></Field>
             <Field label="Notas" hint={editing.category === 'evolucion' ? 'Identifica al paciente solo con folio o cama' : undefined} full>
-              <textarea className="textarea" rows={4} value={editing.notes ?? ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} />
+              <div className="field-capture"><textarea className="textarea" rows={4} value={editing.notes ?? ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /><CaptureTools onText={(t) => setEditing((x) => (x ? { ...x, notes: appendText(x.notes ?? '', t) } : x))} /></div>
             </Field>
           </form>
         </Modal>
