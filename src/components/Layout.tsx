@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Icon } from './Icon'
 import { TimerPill } from './study/Motivation'
+import CreateSheet from './capture/CreateSheet'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { initials } from '../lib/format'
@@ -27,6 +28,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { unread: notices } = useNotifications()
   const location = useLocation()
   const [invites, setInvites] = useState(0)
+  const [creating, setCreating] = useState(false)
   const path = location.pathname
   const current: Space | null = path.startsWith('/estudio') ? 'estudio' : RESEARCH_PATHS.test(path) ? 'investigacion' : null
   const [space, setSpace] = useState<Space>(() => (localStorage.getItem('ventana') as Space) || 'investigacion')
@@ -82,6 +84,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <Link to="/estudio" className={space === 'estudio' ? 'on' : ''} role="tab" aria-selected={space === 'estudio'}><Icon name="book" />Estudio</Link>
           <Link to="/proyectos" className={space === 'investigacion' ? 'on' : ''} role="tab" aria-selected={space === 'investigacion'}><Icon name="folder" />Investigación</Link>
         </div>
+        <button type="button" className="create-btn" onClick={() => setCreating(true)}><span className="fab-dot"><Icon name="plus" /></span>Crear</button>
         <nav className="nav">
           <div className="nav-label">{space === 'estudio' ? 'Estudio' : 'Investigación'}</div>
           {spaceItems.map(link)}
@@ -120,11 +123,13 @@ export default function Layout({ children }: { children: ReactNode }) {
       <nav className="tabbar">
         <NavLink to="/" end><Icon name="home" />Inicio</NavLink>
         <NavLink to="/agenda"><Icon name="agenda" />Agenda</NavLink>
+        <button type="button" className="tab-create" onClick={() => setCreating(true)} aria-label="Crear"><span className="fab-dot"><Icon name="plus" /></span>Crear</button>
         <NavLink to="/estudio" className={() => (current === 'estudio' ? 'active' : '')}><Icon name="book" />Estudio</NavLink>
         <NavLink to="/proyectos" className={() => (current === 'investigacion' ? 'active' : '')}><Icon name="folder" />Investigación{!!invites && <span className="count">{invites}</span>}</NavLink>
         <NavLink to="/comunidad" className={() => (/^\/(comunidad|mensajes)/.test(path) ? 'active' : '')}><Icon name="users" />Comunidad{!!unread && <span className="count">{unread}</span>}</NavLink>
       </nav>
       <AssistantDrawer />
+      {creating && <CreateSheet onClose={() => setCreating(false)} />}
     </div>
   )
 }

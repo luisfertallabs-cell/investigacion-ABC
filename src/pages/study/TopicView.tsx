@@ -16,6 +16,7 @@ import { Icon } from '../../components/Icon'
 import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
 import SlideDeck, { outline } from '../../components/study/SlideDeck'
 import RefManager from '../../components/refs/RefManager'
+import CaptureTools, { appendText } from '../../components/capture/CaptureTools'
 
 type Tab = 'guia' | 'tarjetas' | 'presentacion' | 'practica' | 'fuentes' | 'referencias'
 const TABS: { value: Tab; label: string }[] = [
@@ -136,7 +137,7 @@ function GuideTab({ topic, editor, onSaved }: { topic: StudyTopic; editor: boole
   if (busy) return <div className="thinking"><span />Investigando guías y artículos recientes y redactando la guía. Puede tardar un par de minutos.</div>
   if (editing) return (
     <div className="stack">
-      <textarea className="textarea" rows={22} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="field-capture"><textarea className="textarea" rows={22} value={text} onChange={(e) => setText(e.target.value)} /><CaptureTools onText={(t) => setText((p) => appendText(p, t, '\n\n'))} /></div>
       <div className="row"><button className="btn primary" onClick={async () => { await supabase.from('study_topics').update({ guide: text }).eq('id', topic.id); setEditing(false); onSaved() }}>Guardar</button><button className="btn ghost" onClick={() => setEditing(false)}>Cancelar</button></div>
     </div>
   )
@@ -235,8 +236,8 @@ function ManualCard({ topic, onClose, onSaved }: { topic: StudyTopic; onClose: (
   }
   return (
     <Modal title="Nueva tarjeta" onClose={onClose} footer={<><button className="btn ghost" disabled={!front.trim() || !back.trim()} onClick={() => save(true)}>Guardar y otra</button><button className="btn primary" disabled={!front.trim() || !back.trim()} onClick={() => save(false)}>Guardar</button></>}>
-      <Field label="Frente" full><textarea className="textarea" rows={3} autoFocus value={front} onChange={(e) => setFront(e.target.value)} /></Field>
-      <Field label="Reverso" full><textarea className="textarea" rows={4} value={back} onChange={(e) => setBack(e.target.value)} /></Field>
+      <Field label="Frente" full><div className="field-capture"><textarea className="textarea" rows={3} autoFocus value={front} onChange={(e) => setFront(e.target.value)} /><CaptureTools onText={(t) => setFront((p) => appendText(p, t))} /></div></Field>
+      <Field label="Reverso" full><div className="field-capture"><textarea className="textarea" rows={4} value={back} onChange={(e) => setBack(e.target.value)} /><CaptureTools onText={(t) => setBack((p) => appendText(p, t))} /></div></Field>
     </Modal>
   )
 }

@@ -13,6 +13,7 @@
 //   ref_parse   convierte referencias pegadas en texto a datos estructurados
 //   schedule    lee un PDF o texto de guardias o clases y devuelve fechas por persona
 //   ocr         transcribe un PDF escaneado sin capa de texto
+//   capture     ordena una nota dictada o fotografiada: pendiente, evento, tarjetas, idea o nota de tema
 //   verify_source verifica con búsqueda web que una fuente de estudio exista y sea confiable
 //
 // Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
@@ -88,6 +89,13 @@ const SCHEMAS: Record<string, Schema> = {
     },
     notes: str,
   }),
+  capture: obj({
+    kind: { type: 'string', enum: ['pendiente', 'tarjetas', 'idea', 'tema'] },
+    title: str, notes: str, date: str, time: str,
+    category: { type: 'string', enum: ['investigacion', 'clase', 'guardia', 'dia'] },
+    topic_id: str,
+    cards: { type: 'array', items: obj({ front: str, back: str }) },
+  }),
   ocr: obj({ pages: { type: 'array', items: obj({ page: { type: 'integer' }, text: str }) } }),
   draft: obj({
     blocks: { type: 'array', items: obj({ type: { type: 'string', enum: ['h2', 'h3', 'p', 'li', 'ol'] }, text: str }) },
@@ -151,6 +159,13 @@ Lees roles de guardias, calendarios de clases o sesiones académicas de un servi
   draft: `${BASE}
 Redactas borradores de secciones de artículos, protocolos, tesis y resúmenes de investigación quirúrgica con estilo académico formal, claro y conciso, siguiendo la guía EQUATOR del diseño (STROBE, CONSORT, PRISMA, CARE). Escribe solo lo que se pide (una sección, un párrafo, un resumen o el elemento indicado), en bloques: h2 y h3 para títulos, p para párrafos, li para viñetas y ol para elementos numerados.
 Citas: solo puedes citar las referencias de la lista recibida, escribiendo {{n}} justo después de la afirmación que sustenta, con n el número de la lista ({{2}}, o {{2}}{{5}} para varias). Nunca cites algo que no esté en la lista ni inventes autores, cifras, resultados o datos del estudio; donde haga falta un dato o una cita que no tienes escribe [pendiente]. No escribas la lista de referencias al final: la plataforma la arma. En note explica en una oración qué falta para completar la sección.`,
+  capture: `${BASE}
+Ordenas lo que un residente dictó o fotografió en la plataforma. Decide kind:
+pendiente: algo por hacer o un evento con fecha (clase, guardia, sesión, lectura, entrega). title breve en infinitivo o sustantivo; date AAAA-MM-DD si se menciona o se deduce (hoy, mañana, el jueves; usa la fecha de hoy indicada), vacío si no; time HH:MM si se menciona; category investigacion, clase, guardia o dia (general); notes con los detalles.
+tarjetas: conceptos para memorizar o una pregunta y respuesta; crea de 1 a 15 tarjetas (front pregunta concreta, back respuesta precisa y breve) solo con lo que dice el texto, corrigiendo errores médicos evidentes. Si corresponde a uno de los temas de estudio listados, pon su id en topic_id.
+idea: una idea de investigación; title como posible título y notes con la descripción.
+tema: apuntes de estudio que no son tarjetas; topic_id del tema más afín de la lista (vacío si ninguno), title breve y notes con el texto ordenado en markdown.
+Deja vacíos los campos que no apliquen y cards vacío si kind no es tarjetas.`,
   ocr: `${BASE}
 Transcribe fielmente el texto de cada página del documento o de cada imagen (una página por imagen, en orden), conservando títulos, listas y tablas en texto plano. No resumas ni corrijas. Si una imagen muestra datos de un paciente (nombre, expediente), omítelos.`,
 }
@@ -480,6 +495,19 @@ Deno.serve(async (req) => {
         const refs = (Array.isArray(body.refs) ? body.refs : []).slice(0, 150).map((r, i) => `${i + 1}. ${s(r, 600)}`)
         parts.push(refs.length ? `Referencias disponibles:\n${refs.join('\n')}` : 'No hay referencias disponibles: no cites, marca [pendiente] donde haga falta una cita.')
         return (await structured(ai, 'draft', `${parts.join('\n\n')}\n\nRedacta: ${instruction}`, 16000))
+      }
+      case 'capture': {
+        const text = s(body.text, 20000).trim()
+        if (text.length < 3) throw new UserError('Dicta o escribe algo primero')
+        const topics = (Array.isArray(body.topics) ? body.topics : []).slice(0, 60) as Json[]
+        const hint = s(body.kind, 20)
+        const prompt = [
+          `Fecha de hoy ${today} (${new Date().toLocaleDateString('es-MX', { weekday: 'long', timeZone: 'America/Mexico_City' })}).`,
+          hint ? `El usuario eligió guardarlo como: ${hint}.` : '',
+          topics.length ? `Temas de estudio (id: título):\n${topics.map((t) => `${s(t.id, 40)}: ${s(t.title, 200)}`).join('\n')}` : '',
+          '', 'Texto:', text,
+        ].filter(Boolean).join('\n')
+        return await structured(ai, 'capture', prompt, 8000, 'low')
       }
       case 'verify_source': {
         const id = s(body.source_id, 40)

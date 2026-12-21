@@ -14,6 +14,7 @@ import ScheduleImport, { type SchedulePerson } from '../components/ScheduleImpor
 import { dueCards, studyItems, type StudyItem } from '../lib/studySchedule'
 import { setProgress } from '../lib/progress'
 import { addDays } from '../lib/format'
+import CaptureTools, { appendText } from '../components/capture/CaptureTools'
 
 type View = 'pendientes' | 'calendario'
 type Filter = AgendaCategory | 'todas'
@@ -182,6 +183,7 @@ function Pendientes() {
             {AGENDA_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         )}
+        <CaptureTools photo={false} onText={(t) => setQuick((p) => appendText(p, t))} />
         <button type="button" className="icon-btn" onClick={() => setEditing({ title: quick, category: filter === 'todas' ? quickCat : filter, due_date: isoDate(today()), notes: '' })} aria-label="Más detalles"><Icon name="edit" /></button>
       </form>
       {hint && <div className="tiny muted" style={{ margin: '-14px 0 22px 4px' }}>{hint}</div>}
@@ -301,7 +303,7 @@ function Pendientes() {
             <Field label="Fecha"><input className="input" type="date" value={editing.due_date ?? ''} onChange={(e) => setEditing({ ...editing, due_date: e.target.value })} /></Field>
             <Field label="Hora"><input className="input" type="time" value={editing.due_time?.slice(0, 5) ?? ''} onChange={(e) => setEditing({ ...editing, due_time: e.target.value })} /></Field>
             <Field label="Notas" hint={editing.category === 'evolucion' ? 'Identifica al paciente solo con folio o cama' : undefined} full>
-              <textarea className="textarea" rows={4} value={editing.notes ?? ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} />
+              <div className="field-capture"><textarea className="textarea" rows={4} value={editing.notes ?? ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /><CaptureTools onText={(t) => setEditing((x) => (x ? { ...x, notes: appendText(x.notes ?? '', t) } : x))} /></div>
             </Field>
           </form>
         </Modal>

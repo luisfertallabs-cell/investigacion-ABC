@@ -10,6 +10,7 @@ import type { AgendaItem, CalendarEvent, Congress, Group, Project, Task } from '
 import { Field, Modal, useToast } from '../ui'
 import { Icon } from '../Icon'
 import { studyItems, type StudyItem } from '../../lib/studySchedule'
+import CaptureTools, { appendText } from '../capture/CaptureTools'
 
 type Layer = 'eventos' | 'pendientes' | 'estudio' | 'proyectos' | 'congresos'
 const LAYERS: { id: Layer; label: string }[] = [
@@ -260,7 +261,7 @@ export default function CalendarView() {
             <Field label="Lugar"><input className="input" value={editing.location ?? ''} onChange={(e) => setEditing({ ...editing, location: e.target.value })} placeholder="Auditorio, quirófano 3" /></Field>
             <Field label="Inicio"><input className="input" type="time" value={editing.start_time?.slice(0, 5) ?? ''} onChange={(e) => setEditing({ ...editing, start_time: e.target.value })} /></Field>
             <Field label="Fin"><input className="input" type="time" value={editing.end_time?.slice(0, 5) ?? ''} onChange={(e) => setEditing({ ...editing, end_time: e.target.value })} /></Field>
-            <Field label="Descripción" full><textarea className="textarea" rows={3} value={editing.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></Field>
+            <Field label="Descripción" full><div className="field-capture"><textarea className="textarea" rows={3} value={editing.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /><CaptureTools onText={(t) => setEditing((x) => (x ? { ...x, description: appendText(x.description ?? '', t) } : x))} /></div></Field>
           </form>
         </Modal>
       )}

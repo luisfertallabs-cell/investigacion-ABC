@@ -6,6 +6,7 @@ import { addDays, fmtDate, initials, isoDate, today } from '../../lib/format'
 import type { ProjectMessage } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../ui'
 import { Icon } from '../Icon'
+import CaptureTools, { appendText } from '../capture/CaptureTools'
 
 function when(ts: string) {
   const d = new Date(ts)
@@ -116,6 +117,7 @@ export default function MessagesTab({ projectId, manage }: { projectId: string; 
       </div>
       <form className="composer" onSubmit={send}>
         <textarea className="textarea" rows={1} placeholder="Mensaje para el equipo" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} />
+        <CaptureTools onText={(t) => setDraft((p) => appendText(p, t))} />
         <button type="button" className="btn ghost" onClick={() => openTask(draft.trim())} title="Anotar como pendiente del proyecto"><Icon name="tasks" />Pendiente</button>
         <button className="btn primary" disabled={!draft.trim()} aria-label="Enviar"><Icon name="send" /></button>
       </form>

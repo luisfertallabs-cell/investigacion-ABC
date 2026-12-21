@@ -43,6 +43,8 @@ const paths: Record<string, string> = {
   pause: 'M8 5v14M16 5v14',
   timer: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2M10 2h4M12 2v3',
   stop: 'M6 6h12v12H6z',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6',
+  camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   cards: 'M7 4h12v13H7zM4 7v13h12',
   layers: 'M12 3 3 8l9 5 9-5zM3 13l9 5 9-5',
   upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',

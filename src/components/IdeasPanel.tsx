@@ -10,6 +10,7 @@ import type { Idea } from '../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from './ui'
 import { Icon } from './Icon'
 import ProposalView from './ProposalView'
+import CaptureTools, { appendText } from './capture/CaptureTools'
 
 const STATUS: Record<Idea['status'], { label: string; chip: string }> = {
   nueva: { label: 'Nueva', chip: 'outline' },
@@ -129,7 +130,7 @@ export default function IdeasPanel() {
         </>}>
           <form id="idea-form" onSubmit={save} className="stack" style={{ gap: 16 }}>
             <Field label="Idea" required><input className="input" value={editing.title ?? ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} autoFocus /></Field>
-            <Field label="Detalles" hint="Qué observaste y qué quieres saber. Nunca nombres ni expedientes."><textarea className="textarea" rows={5} value={editing.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></Field>
+            <Field label="Detalles" hint="Qué observaste y qué quieres saber. Nunca nombres ni expedientes."><div className="field-capture"><textarea className="textarea" rows={5} value={editing.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /><CaptureTools onText={(t) => setEditing((x) => (x ? { ...x, description: appendText(x.description ?? '', t) } : x))} /></div></Field>
             <label className="check"><input type="checkbox" checked={!!editing.shared} onChange={(e) => setEditing({ ...editing, shared: e.target.checked })} /><span>Compartir con otros residentes para buscar equipo</span></label>
           </form>
         </Modal>
