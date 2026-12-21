@@ -4,9 +4,9 @@ import type { KeyboardEvent } from 'react'
 // Tejón de SARA dibujado en línea, con orejas, cabeza y ojos separados para animarlos.
 // Mismas proporciones y colores que public/sara.svg.
 
-type Reaction = 'blink' | 'wink' | 'ears' | 'tilt' | 'bounce' | 'joy'
+type Reaction = 'blink' | 'wink' | 'ears' | 'tilt' | 'bounce' | 'angry'
 
-const DURATION: Record<Reaction, number> = { blink: 320, wink: 420, ears: 620, tilt: 700, bounce: 650, joy: 1500 }
+const DURATION: Record<Reaction, number> = { blink: 320, wink: 420, ears: 620, tilt: 700, bounce: 650, angry: 1200 }
 const RANDOM: Reaction[] = ['blink', 'wink', 'ears', 'tilt', 'bounce']
 
 export type BadgerHandle = { react: () => void }
@@ -47,7 +47,7 @@ const Badger = forwardRef<BadgerHandle, Props>(function Badger({ size = 48, clas
     clicks.current = [...clicks.current.filter((t) => now - t < 2000), now]
     if (clicks.current.length >= 5) {
       clicks.current = []
-      play('joy')
+      play('angry')
       return
     }
     const options = RANDOM.filter((r) => r !== last.current)
@@ -116,13 +116,11 @@ const Badger = forwardRef<BadgerHandle, Props>(function Badger({ size = 48, clas
             <circle className="bd-ink" cx="316" cy="302" r="20" />
             <circle className="bd-shine" cx="323" cy="295" r="6.5" />
           </g>
-          <path className="bd-happy" d="M174 310Q196 282 218 310M294 310Q316 282 338 310" />
+          <path className="bd-brows" d="M166 266L224 286M346 266L288 286" />
+          <path className="bd-teeth" d="M232 404L244 394L256 404L268 394L280 404" />
           <ellipse className="bd-ink" cx="256" cy="372" rx="27" ry="18" />
           <ellipse className="bd-nose-hi" cx="249" cy="366" rx="9" ry="4.5" />
         </g>
-      <g transform="translate(392 70) scale(3.4)">
-        <path className="bd-heart" d="M12 21s-7-4.4-9.5-9C.8 8.6 2.6 4 6.6 4c2.2 0 3.6 1.3 5.4 3.3C13.8 5.3 15.2 4 17.4 4c4 0 5.8 4.6 4.1 8-2.5 4.6-9.5 9-9.5 9z" />
-      </g>
     </svg>
   )
 })

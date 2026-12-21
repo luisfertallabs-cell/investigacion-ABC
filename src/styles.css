@@ -240,14 +240,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badger .bd-ink { fill: var(--sara-eye); }
 .badger .bd-shine { fill: var(--sara-shine); }
 .badger .bd-nose-hi { fill: var(--sara-nose); }
-.badger .bd-happy { fill: none; stroke: var(--sara-stripe); stroke-width: 12; stroke-linecap: round; opacity: 0; }
-.badger .bd-heart { fill: var(--sara-stripe); opacity: 0; transform-box: fill-box; transform-origin: center; }
+.badger .bd-teeth { fill: none; stroke: var(--sara-stripe); stroke-width: 6; stroke-linejoin: round; stroke-linecap: round; opacity: 0; transition: opacity 0.15s var(--ease); }
+.badger .bd-brows { fill: none; stroke: var(--sara-stripe); stroke-width: 13; stroke-linecap: round; opacity: 0; }
 .badger .bd-head { transform-box: view-box; }
 .badger { transform-origin: 50% 100%; }
 .badger .bd-head { transform-origin: 256px 300px; }
 .badger .bd-eye, .badger .bd-ear { transform-box: fill-box; transform-origin: center; }
 .badger .bd-ear { transition: transform 0.35s var(--ease); }
-.badger .bd-eye, .badger .bd-happy { transition: opacity 0.2s var(--ease); }
+.badger .bd-brows { transition: opacity 0.15s var(--ease); }
 @media (hover: hover) {
   .badger:hover .bd-ear-l, a:hover > .badger .bd-ear-l, .mobile-brand:hover .badger .bd-ear-l { transform: translate(-8px, -16px) scale(1.15); }
   .badger:hover .bd-ear-r, a:hover > .badger .bd-ear-r, .mobile-brand:hover .badger .bd-ear-r { transform: translate(8px, -16px) scale(1.15); }
@@ -259,17 +259,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badger.r-ears .bd-ear-r { animation: bd-ear-r 0.62s var(--ease); }
 .badger.r-tilt .bd-head { animation: bd-tilt 0.7s var(--ease); }
 .badger.r-bounce { animation: bd-bounce 0.65s var(--ease); }
-.badger.r-joy .bd-eye { opacity: 0; }
-.badger.r-joy .bd-happy { opacity: 1; }
-.badger.r-joy { animation: bd-bounce 0.65s var(--ease) 2; }
-.badger.r-joy .bd-heart { animation: bd-heart 1.5s var(--ease) forwards; }
+.badger.r-angry .bd-brows, .badger.r-angry .bd-teeth { opacity: 1; }
+.badger.r-angry .bd-eye { transform: scaleY(0.62); }
+.badger.r-angry .bd-ear-l { transform: translate(8px, 10px) scale(0.75); }
+.badger.r-angry .bd-ear-r { transform: translate(-8px, 10px) scale(0.75); }
+.badger.r-angry { animation: bd-shake 0.5s var(--ease) 2; }
 @keyframes bd-blink { 0%, 100% { transform: none; } 45%, 55% { transform: scaleY(0.08); } }
 @keyframes bd-tilt-s { 50% { transform: rotate(-4deg); } }
 @keyframes bd-tilt { 30% { transform: rotate(-9deg); } 70% { transform: rotate(-9deg); } 100% { transform: none; } }
 @keyframes bd-ear-l { 25%, 75% { transform: translate(-10px, -22px) scale(1.25); } 50% { transform: translate(-2px, -6px) scale(1.05); } }
 @keyframes bd-ear-r { 25%, 75% { transform: translate(10px, -22px) scale(1.25); } 50% { transform: translate(2px, -6px) scale(1.05); } }
 @keyframes bd-bounce { 0%, 100% { transform: none; } 35% { transform: translateY(-12%) scale(1.02, 0.98); } 62% { transform: translateY(0) scale(1.05, 0.94); } 82% { transform: translateY(-3%); } }
-@keyframes bd-heart { 0% { opacity: 0; transform: translateY(6px) scale(0.6); } 25% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-14px) scale(1.1); } }
+@keyframes bd-shake { 0%, 100% { transform: none; } 15% { transform: translateX(-5%) rotate(-3deg); } 35% { transform: translateX(5%) rotate(3deg); } 55% { transform: translateX(-4%) rotate(-2deg); } 75% { transform: translateX(3%) rotate(1deg); } }
 @media (prefers-reduced-motion: reduce) {
   .badger .bd-ear { transition: none; }
   .badger:hover .bd-ear-l, .badger:hover .bd-ear-r, a:hover > .badger .bd-ear-l, a:hover > .badger .bd-ear-r { transform: none; }
