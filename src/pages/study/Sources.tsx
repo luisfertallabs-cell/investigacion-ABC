@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
-import { generateCards, uploadSource } from '../../lib/study'
+import { generateCards, uploadSource, verifySource } from '../../lib/study'
+import VerifyBadge from '../../components/study/VerifyBadge'
 import { useAssistant } from '../../lib/assistant'
 import type { StudyPlan, StudySource } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
@@ -24,6 +25,8 @@ export default function Sources() {
   const [cards, setCards] = useState<StudySource | null>(null)
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<Hit[] | null>(null)
+  const [target, setTarget] = useState(planId ?? '')
+  useEffect(() => setTarget(planId ?? ''), [planId])
 
   const load = () => {
     let query = supabase.from('study_sources').select('*').order('created_at', { ascending: false })
@@ -36,8 +39,14 @@ export default function Sources() {
   const upload = async (files: FileList | null) => {
     for (const f of Array.from(files ?? [])) {
       try {
-        const r = await uploadSource(f, { plan_id: planId }, setStatus)
+        const r = await uploadSource(f, { plan_id: target || null }, setStatus)
         toast(`${f.name}: ${r.pages ? `${r.pages} páginas, ` : ''}${r.fragments} fragmentos`)
+        load()
+        // Toda fuente nueva se verifica: si resulta dudosa, no se usa para generar material.
+        setStatus(`Verificando ${f.name} con búsqueda web`)
+        const v = await verifySource(r.id)
+        if (v.error) toast(`${f.name}: no se pudo verificar (${v.error})`)
+        else toast(`${f.name}: ${v.status === 'verificada' ? 'verificada' : v.status === 'dudosa' ? 'dudosa, no se usará para generar material' : 'verificada con observaciones'}`)
       } catch (e) { toast((e as Error).message) }
     }
     setStatus(''); load()
@@ -50,7 +59,7 @@ export default function Sources() {
   }
 
   const remove = async (s: StudySource) => {
-    if (!confirm(`¿Eliminar ${s.title}? Las tarjetas creadas se conservan.`)) return
+    if (!confirm(`¿Eliminar ${s.title}? Las tarjetas creadas se conservan. Se puede restaurar en Eliminados durante 30 días.`)) return
     await supabase.from('study_sources').delete().eq('id', s.id)
     load()
   }
@@ -58,13 +67,21 @@ export default function Sources() {
   return (
     <>
       <div className="page-head">
-        <div><div className="eyebrow">Estudio</div><h1>Fuentes</h1><p className="muted small" style={{ marginTop: 6 }}>Libros, guías y artículos. El asistente los consulta al redactar guías, tarjetas, presentaciones y exámenes.</p></div>
+        <div><div className="eyebrow">Estudio</div><h1>Fuentes</h1><p className="muted small" style={{ marginTop: 6 }}>Libros, guías y artículos. Cada fuente se verifica con búsqueda web y se usa solo en el plan al que pertenece.</p></div>
         <select className="select" style={{ maxWidth: 260 }} value={planId ?? ''} onChange={(e) => setParams(e.target.value ? { plan: e.target.value } : {})}>
           <option value="">Todas mis fuentes</option>
           {plans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
         </select>
       </div>
 
+      <div className="row wrap" style={{ marginBottom: 10, gap: 10 }}>
+        <span className="small muted">Subir para</span>
+        <select className="select" style={{ maxWidth: 300 }} value={target} onChange={(e) => setTarget(e.target.value)} disabled={!!status}>
+          <option value="">Uso personal, sin plan</option>
+          {plans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+        </select>
+        <span className="tiny muted">{target ? 'Se usará solo para las guías, tarjetas y exámenes de ese plan.' : 'Elige un plan para que se use al estudiarlo.'}</span>
+      </div>
       <label className={`dropzone${status ? ' busy' : ''}`}>
         <Icon name="upload" />
         <span>{status || `Sube ${ACCEPT_LABEL}. Libros completos se leen en el navegador; los PDF escaneados (hasta 16 MB) y las fotos se transcriben.`}</span>
@@ -90,12 +107,13 @@ export default function Sources() {
       {!list ? <Skeleton n={3} h={52} /> : !list.length ? <Empty icon="book">Sin fuentes{planId ? ' en este plan' : ''}</Empty> : (
         <div className="list">
           {list.map((s) => (
-            <div key={s.id} className="list-row">
+            <div key={s.id} className="list-row source-row">
               <div style={{ minWidth: 0 }}>
                 <div className="strong clamp">{s.title}</div>
-                <div className="tiny muted">{s.kind.toUpperCase()}{s.pages ? `, ${s.pages} páginas` : ''}{s.chars ? `, ${Math.round(s.chars / 1000)} mil caracteres` : ''}</div>
+                <div className="tiny muted">{s.kind.toUpperCase()}{s.pages ? `, ${s.pages} páginas` : ''}{s.chars ? `, ${Math.round(s.chars / 1000)} mil caracteres` : ''}{!planId ? `, ${plans.find((p) => p.id === s.plan_id)?.title ?? 'sin plan'}` : ''}</div>
               </div>
               <div className="row" style={{ gap: 4 }}>
+                <VerifyBadge source={s} canVerify={s.user_id === profile?.id} onDone={load} />
                 <button className="btn quiet sm" onClick={() => setCards(s)}><Icon name="cards" />Tarjetas</button>
                 {s.topic_id && <Link className="btn quiet sm" to={`/estudio/tema/${s.topic_id}`}>Tema</Link>}
                 {s.user_id === profile?.id && <button className="icon-btn sm" aria-label="Eliminar" onClick={() => remove(s)}><Icon name="trash" /></button>}

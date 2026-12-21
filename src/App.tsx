@@ -27,6 +27,7 @@ const TopicView = lazy(() => import('./pages/study/TopicView'))
 const Review = lazy(() => import('./pages/study/Review'))
 const QuizView = lazy(() => import('./pages/study/QuizView'))
 const Sources = lazy(() => import('./pages/study/Sources'))
+const Systems = lazy(() => import('./pages/study/Systems'))
 const References = lazy(() => import('./pages/References'))
 const Documents = lazy(() => import('./pages/Documents'))
 const Community = lazy(() => import('./pages/Community'))
@@ -89,6 +90,7 @@ export default function App() {
         <Route path="/estudio/repaso" element={<Review />} />
         <Route path="/estudio/evaluacion/:id" element={<QuizView />} />
         <Route path="/estudio/fuentes" element={<Sources />} />
+        <Route path="/estudio/sistemas" element={<Systems />} />
         <Route path="/referencias" element={<References />} />
         <Route path="/documentos" element={<Documents />} />
         <Route path="/documentos/:id" element={<DocEditor />} />

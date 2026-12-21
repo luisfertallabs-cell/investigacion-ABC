@@ -13,6 +13,7 @@
 //   ref_parse   convierte referencias pegadas en texto a datos estructurados
 //   schedule    lee un PDF o texto de guardias o clases y devuelve fechas por persona
 //   ocr         transcribe un PDF escaneado sin capa de texto
+//   verify_source verifica con búsqueda web que una fuente de estudio exista y sea confiable
 //
 // Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
 //
@@ -103,6 +104,11 @@ const DELIVER: Record<string, Schema> = {
   }),
   refs_search: obj({ refs: { type: 'array', items: obj({ ref: REF, why: str }) } }),
   ref_format: obj({ style_name: str, rules: str, in_text: str, formatted: strs, source_url: str }),
+  verify_source: obj({
+    status: { type: 'string', enum: ['verificada', 'parcial', 'dudosa'] },
+    work: str, authors: strs, year: str, publisher: str, edition: str, identifier: str, url: str,
+    relevance: str, note: str,
+  }),
 }
 
 // Instrucciones -------------------------------------------------------------------
@@ -110,6 +116,13 @@ const DELIVER: Record<string, Schema> = {
 const BASE = `Eres el asistente académico de la plataforma SARA (Sistema de Aprendizaje para Residentes del ABC) para residentes de cirugía del Centro Médico ABC en la Ciudad de México. Escribes en español de México, con precisión de especialista y sin relleno. No uses guiones largos ni cortos como separadores; usa listas numeradas en lugar de viñetas. Nunca inventes datos, autores, títulos, DOI ni cifras: si algo no está en las fuentes ni puedes verificarlo, dilo o déjalo vacío. Nunca incluyas nombres ni expedientes de pacientes.`
 
 const SYSTEM: Record<string, string> = {
+  verify_source: `${BASE}
+Verificas fuentes de estudio que un residente sube a su plan (libros, capítulos, guías de práctica clínica, artículos, apuntes o presentaciones). Con el título del archivo y los primeros fragmentos de su texto:
+1. Identifica la obra: título real, autores o sociedad, año, editorial o revista, edición e identificador (ISBN, DOI o PMID) si aparecen.
+2. Busca en la web que exista tal como se presenta (sitio de la editorial, PubMed, la revista o la sociedad que publica la guía) y si hay una edición o versión más reciente.
+3. Revisa que el contenido de los fragmentos sea médicamente correcto y concuerde con la evidencia y las guías vigentes; señala afirmaciones erróneas u obsoletas.
+4. Valora si sirve para el plan de estudio indicado y explica en relevance para qué temas.
+status verificada: la obra existe, es académica y su contenido es correcto. parcial: existe pero hay una edición más reciente, partes obsoletas o no se pudo confirmar algún dato (explícalo). dudosa: no se pudo confirmar que exista, no es una fuente académica confiable o su contenido contradice la evidencia; esas fuentes no se usarán para generar material. note: dos a cuatro oraciones con lo que encontraste y en qué te basaste; url: la página que confirma la obra (vacío si no hay). Deja vacío lo que no sepas; no inventes datos. Entrega con la herramienta entregar.`,
   plan: `${BASE}
 Conviertes un programa académico anual (temario de residencia o curso) en un plan de estudio mensual. Respeta el orden y los meses del programa si los indica; si no, distribuye los temas de forma equilibrada entre los meses disponibles, con temas troncales primero. En este paso entrega solo el mes (formato AAAA-MM) y el título de cada tema, en orden; los resúmenes y subtemas se piden después.`,
   plan_detail: `${BASE}
@@ -272,7 +285,7 @@ async function topicContext(db: SupabaseClient, topicId: string) {
   ])
   const query = [t.title, t.summary, ...(subs ?? []).map((s) => s.title)].join(' ')
   const [chunks, { data: refs }] = await Promise.all([
-    searchChunks(db, query, t.plan_id, 10),
+    searchChunks(db, query, t.plan_id, 10, t.parent_id ?? t.id),
     db.from('refs').select('title,authors,container,year,kind').eq('topic_id', t.id).order('position').limit(30),
   ])
   const refList = (refs ?? []).map((r, i) => {
@@ -294,8 +307,10 @@ async function topicContext(db: SupabaseClient, topicId: string) {
   }
 }
 
-async function searchChunks(db: SupabaseClient, q: string, plan: string | null, n: number) {
-  const { data } = await db.rpc('search_chunks', { q: q.slice(0, 2000), p_plan: plan, n })
+async function searchChunks(db: SupabaseClient, q: string, plan: string | null, n: number, topic: string | null = null) {
+  // Con la migración 12 se priorizan las fuentes del tema y se excluyen las dudosas; sin ella, la versión anterior.
+  let { data, error } = await db.rpc('search_chunks', { q: q.slice(0, 2000), p_plan: plan, n, p_topic: topic })
+  if (error) ({ data } = await db.rpc('search_chunks', { q: q.slice(0, 2000), p_plan: plan, n }))
   const rows = (data ?? []) as { title: string; page: number | null; content: string }[]
   if (!rows.length) return ''
   return 'Fragmentos de las fuentes del usuario:\n' + rows.map((r, i) => `[F${i + 1}] ${r.title}${r.page ? `, p. ${r.page}` : ''}:\n${r.content}`).join('\n\n')
@@ -465,6 +480,31 @@ Deno.serve(async (req) => {
         const refs = (Array.isArray(body.refs) ? body.refs : []).slice(0, 150).map((r, i) => `${i + 1}. ${s(r, 600)}`)
         parts.push(refs.length ? `Referencias disponibles:\n${refs.join('\n')}` : 'No hay referencias disponibles: no cites, marca [pendiente] donde haga falta una cita.')
         return (await structured(ai, 'draft', `${parts.join('\n\n')}\n\nRedacta: ${instruction}`, 16000))
+      }
+      case 'verify_source': {
+        const id = s(body.source_id, 40)
+        const { data: src } = await db.from('study_sources').select('id,user_id,title,kind,pages,plan_id,topic_id').eq('id', id).maybeSingle()
+        if (!src) throw new UserError('Fuente no encontrada')
+        if (src.user_id !== user.id) throw new UserError('Solo quien subió la fuente puede verificarla')
+        const [{ data: chunks }, { data: plan }, { data: topic }] = await Promise.all([
+          db.from('study_chunks').select('page,content').eq('source_id', id).order('idx').limit(10),
+          src.plan_id ? db.from('study_plans').select('title,description').eq('id', src.plan_id).maybeSingle() : Promise.resolve({ data: null }),
+          src.topic_id ? db.from('study_topics').select('title,summary').eq('id', src.topic_id).maybeSingle() : Promise.resolve({ data: null }),
+        ])
+        const text = (chunks ?? []).map((c) => `${c.page ? `[p. ${c.page}] ` : ''}${c.content}`).join('\n').slice(0, 14000)
+        if (text.trim().length < 40) throw new UserError('La fuente no tiene texto que revisar')
+        const prompt = [
+          `Archivo: ${src.title} (${src.kind}${src.pages ? `, ${src.pages} páginas` : ''})`,
+          plan ? `Plan de estudio: ${plan.title}${plan.description ? `, ${plan.description}` : ''}` : 'Fuente personal sin plan',
+          topic ? `Tema: ${topic.title}${topic.summary ? `, ${topic.summary}` : ''}` : '',
+          `Fecha de hoy ${today}.`, '', 'Primeros fragmentos del texto:', text,
+        ].filter(Boolean).join('\n')
+        const r = (await withSearch(ai, 'verify_source', prompt, 5)) as Json
+        const meta = { work: s(r.work, 400), authors: (Array.isArray(r.authors) ? r.authors : []).slice(0, 12).map((a) => s(a, 120)), year: s(r.year, 10), publisher: s(r.publisher, 200), edition: s(r.edition, 60), identifier: s(r.identifier, 80), url: /^https:\/\//.test(String(r.url ?? '')) ? s(r.url, 500) : '', relevance: s(r.relevance, 800), cited: r.cited }
+        const status = ['verificada', 'parcial', 'dudosa'].includes(String(r.status)) ? String(r.status) : 'parcial'
+        const { error } = await db.from('study_sources').update({ verify_status: status, verify_note: s(r.note, 2000), verify_meta: meta, verified_at: new Date().toISOString() }).eq('id', id)
+        if (error) throw new UserError(/verify_/.test(error.message) ? 'Falta aplicar la migración de fuentes verificadas en Supabase' : error.message)
+        return { status, note: s(r.note, 2000), meta }
       }
       case 'ocr': {
         const pdf = String(body.pdf ?? '')

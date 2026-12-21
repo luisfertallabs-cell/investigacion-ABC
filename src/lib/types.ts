@@ -344,6 +344,11 @@ export interface StudySource {
   kind: 'pdf' | 'docx' | 'pptx' | 'imagen' | 'texto' | 'web'
   pages: number | null
   chars: number | null
+  /** Verificación por IA (migración 12); ausente si no se ha aplicado. */
+  verify_status?: 'pendiente' | 'verificada' | 'parcial' | 'dudosa'
+  verify_note?: string
+  verify_meta?: { work?: string; authors?: string[]; year?: string; publisher?: string; edition?: string; identifier?: string; url?: string; relevance?: string }
+  verified_at?: string | null
   created_at: string
 }
 

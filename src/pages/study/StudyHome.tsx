@@ -6,17 +6,21 @@ import { ACCEPT, ACCEPT_LABEL } from '../../lib/extract'
 import { isAdmin, usePrograms } from '../../lib/programs'
 import { monthKey, monthLabel, proposePlan, readDocument, saveTopics, type PlanProposal } from '../../lib/study'
 import { fmtDate, isoDate, today } from '../../lib/format'
+import { loadProgress, nextTopic, percent, type TopicStatus } from '../../lib/progress'
 import type { StudyPlan, StudyTopic } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 
 export default function StudyHome() {
   const { profile } = useAuth()
+  const nav = useNavigate()
   const [plans, setPlans] = useState<StudyPlan[] | null>(null)
   const [topics, setTopics] = useState<StudyTopic[]>([])
   const [counts, setCounts] = useState({ due: 0, cards: 0, sources: 0 })
   const [lastScore, setLastScore] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
+  const [allTopics, setAllTopics] = useState<StudyTopic[]>([])
+  const [progress, setProg] = useState<Map<string, TopicStatus>>(new Map())
 
   const load = async () => {
     if (!profile) return
@@ -33,9 +37,16 @@ export default function StudyHome() {
     setCounts({ due: due ?? 0, cards: cards ?? 0, sources: sources ?? 0 })
     setLastScore((att?.[0]?.score as number | null) ?? null)
     if (list.length) {
-      const { data: ts } = await supabase.from('study_topics').select('*').in('plan_id', list.map((p) => p.id)).eq('month', monthKey()).is('parent_id', null).order('position')
-      setTopics((ts as StudyTopic[]) ?? [])
-    } else setTopics([])
+      const ids = list.map((p) => p.id)
+      const [{ data: ts }, prog] = await Promise.all([
+        supabase.from('study_topics').select('id,plan_id,parent_id,month,title,summary,position').in('plan_id', ids).is('parent_id', null).order('position').limit(2000),
+        loadProgress(ids),
+      ])
+      const all = (ts as StudyTopic[]) ?? []
+      setAllTopics(all)
+      setProg(prog)
+      setTopics(all.filter((t) => t.month === monthKey()))
+    } else { setTopics([]); setAllTopics([]) }
   }
   useEffect(() => { load() }, [profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -46,7 +57,10 @@ export default function StudyHome() {
           <div className="eyebrow">Estudio</div>
           <h1>Programa de estudio</h1>
         </div>
-        <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />Nuevo plan</button>
+        <div className="row wrap">
+          <Link to="/estudio/sistemas" className="btn ghost"><Icon name="compass" />Por sistemas</Link>
+          <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />Nuevo plan</button>
+        </div>
       </div>
 
       <div className="grid three stagger">
@@ -74,9 +88,9 @@ export default function StudyHome() {
         ) : (
           <div className="list stagger">
             {topics.map((t) => (
-              <Link key={t.id} to={`/estudio/tema/${t.id}`} className="list-row">
+              <Link key={t.id} to={`/estudio/tema/${t.id}`} className={`list-row${progress.get(t.id) === 'dominado' ? ' mastered' : ''}`}>
                 <div>
-                  <div className="strong">{t.title}</div>
+                  <div className="strong">{progress.get(t.id) === 'dominado' && <Icon name="check" />}{t.title}</div>
                   {t.summary && <div className="small muted clamp">{t.summary}</div>}
                 </div>
                 <Icon name="chevron" />
@@ -90,7 +104,11 @@ export default function StudyHome() {
         <div className="section-head"><h2>Planes</h2></div>
         {!plans ? <Skeleton n={2} /> : !plans.length ? null : (
           <div className="grid auto stagger">
-            {plans.map((p) => (
+            {plans.map((p) => {
+              const pts = allTopics.filter((t) => t.plan_id === p.id)
+              const st = percent(pts, progress)
+              const nx = nextTopic(pts, progress)
+              return (
               <Link key={p.id} to={`/estudio/plan/${p.id}`} className="card link">
                 <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <h3>{p.title}</h3>
@@ -101,8 +119,19 @@ export default function StudyHome() {
                   {p.start_date ? `${fmtDate(p.start_date, { month: 'short', year: 'numeric' })} al ${fmtDate(p.end_date, { month: 'short', year: 'numeric' })}` : 'Sin periodo'}
                   {p.user_id !== profile?.id ? ', compartido contigo' : ''}
                 </p>
+                {st.total > 0 && (
+                  <>
+                    <div className="mini-progress"><i style={{ width: `${st.pct}%` }} /></div>
+                    <p className="tiny muted" style={{ marginTop: 8 }}>{st.done} de {st.total} temas dominados{nx ? `, sigue: ${nx.title}` : ', completo'}</p>
+                  </>
+                )}
+                <span className="row" style={{ marginTop: 10, gap: 8 }}>
+                  {nx && <span className="btn ghost sm" role="link" onClick={(e) => { e.preventDefault(); nav(`/estudio/tema/${nx.id}`) }}><Icon name="arrow" />Continuar</span>}
+                  <span className="btn quiet sm" role="link" onClick={(e) => { e.preventDefault(); nav(`/estudio/repaso?plan=${p.id}`) }}>Repasar</span>
+                </span>
               </Link>
-            ))}
+              )
+            })}
           </div>
         )}
       </section>
