@@ -40,6 +40,7 @@ const Portfolio = lazy(() => import('./pages/Portfolio'))
 const ResearchPanel = lazy(() => import('./pages/ResearchPanel'))
 const Readings = lazy(() => import('./pages/Readings'))
 const ReadingView = lazy(() => import('./pages/ReadingView'))
+const ExamView = lazy(() => import('./pages/ExamView'))
 import { PresenceProvider } from './lib/presence'
 import { AssistantProvider } from './lib/assistant'
 import { NotificationsProvider } from './lib/notifications'
@@ -110,6 +111,7 @@ export default function App() {
         <Route path="/panel-investigacion" element={<ResearchPanel />} />
         <Route path="/lecturas" element={<Readings />} />
         <Route path="/lecturas/:id" element={<ReadingView />} />
+        <Route path="/examen/:id" element={<ExamView />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>

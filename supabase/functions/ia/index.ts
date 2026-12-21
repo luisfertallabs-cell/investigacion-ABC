@@ -17,6 +17,7 @@
 //   capture     ordena una nota dictada o fotografiada: pendiente, evento, tarjetas, idea o nota de tema
 //   verify_source verifica con búsqueda web que una fuente de estudio exista y sea confiable
 //   reading_prepare prepara una lectura guiada: preguntas de comprensión, lectura crítica y aplicación
+//   exam_bank   banco de preguntas de un examen por objetivos (por lotes; lo guarda en exam_questions)
 //   reading_ask   responde una duda de una lectura citando la página y la sección
 //
 // Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
@@ -112,6 +113,15 @@ const SCHEMAS: Record<string, Schema> = {
   }),
   reading_ask: obj({ answer: str, pages: { type: 'array', items: { type: 'integer' } } }),
   ocr: obj({ pages: { type: 'array', items: obj({ page: { type: 'integer' }, text: str }) } }),
+  exam_objectives: obj({ objectives: strs }),
+  exam_questions: obj({
+    questions: { type: 'array', items: obj({
+      objective: { type: 'integer' },
+      kind: { type: 'string', enum: ['opcion', 'corta'] },
+      difficulty: { type: 'integer' },
+      stem: str, options: strs, answer_index: { type: 'integer' }, accepted: strs, explanation: str,
+    }) },
+  }),
   draft: obj({
     blocks: { type: 'array', items: obj({ type: { type: 'string', enum: ['h2', 'h3', 'p', 'li', 'ol'] }, text: str }) },
     note: str,
@@ -228,6 +238,17 @@ Revisas la calidad de una clase grabada por un residente de cirugía para sus co
 3. comments: de 5 a 15 comentarios con minuto (mm:ss) ordenados por tiempo: fortalezas, mejoras, errores o aspectos técnicos, cada uno con una sugerencia accionable.
 4. summary: tres o cuatro oraciones con la impresión general y las tres mejoras principales.
 Usa solo minutos que aparezcan en la transcripción o en los fotogramas. No inventes citas: si mencionas una guía, que sea una que encontraste. Entrega con la herramienta entregar.`,
+  exam_objectives: `${BASE}
+Preparas el examen de una clase de un programa de residencia de cirugía. Con el tema, el reporte de la clase y su transcripción (si los hay), define de 4 a 6 objetivos de aprendizaje principales, prácticos para un residente de cirugía (qué debe saber decidir o hacer), cada uno en una oración breve. Si hay transcripción, que los objetivos correspondan a lo que se explicó.`,
+  exam_questions: `${BASE}
+Escribes preguntas de examen para residentes de cirugía sobre una clase. Recibes los objetivos numerados y debes escribir el número de preguntas pedido para cada objetivo indicado (objective es el número del objetivo).
+1. Enfocadas en lo práctico: decisiones clínicas, indicaciones, técnica, complicaciones, cifras que se usan en la guardia o el quirófano. Nada de memorización trivial ni preguntas de "todas las anteriores".
+2. Cada pregunta se responde en menos de 30 segundos por quien sabe el tema: enunciado corto (máximo 45 palabras), sin datos de pacientes reales.
+3. kind opcion: 4 opciones plausibles, una sola correcta (answer_index desde 0), sin pistas de longitud; accepted vacío. kind corta (máximo 1 de cada 4): respuesta de una a tres palabras; en accepted la respuesta y sus sinónimos o abreviaturas (por ejemplo "colecistectomía", "CCL"); options vacío y answer_index 0.
+4. difficulty: 1 básica, 2 intermedia, 3 avanzada; reparte aproximadamente 25% básicas, 50% intermedias y 25% avanzadas en cada objetivo.
+5. explanation: por qué es la correcta, en máximo 40 palabras, con la guía o el dato que la respalda si lo sabes con certeza.
+6. Preguntas distintas entre sí: que no se respondan unas con otras.
+Si hay transcripción, básate en lo que se explicó y en la evidencia vigente; si la clase dijo algo desactualizado, pregunta lo correcto.`,
   ocr: `${BASE}
 Transcribe fielmente el texto de cada página del documento o de cada imagen (una página por imagen, en orden), conservando títulos, listas y tablas en texto plano. No resumas ni corrijas. Si una imagen muestra datos de un paciente (nombre, expediente), omítelos.`,
 }
@@ -430,7 +451,7 @@ Deno.serve(async (req) => {
   let body: Json
   try { body = await req.json() } catch { return json(400, { error: 'Solicitud no válida' }) }
   const action = String(body.action ?? '')
-  if (!SYSTEM[action]) return json(400, { error: 'Acción no válida' })
+  if (!SYSTEM[action] && action !== 'exam_bank') return json(400, { error: 'Acción no válida' })
 
   const since = new Date(Date.now() - 86400000).toISOString()
   const { count } = await admin.from('ai_usage').select('*', { count: 'exact', head: true }).eq('user_id', user.id).like('fn', 'ia:%').gte('created_at', since)
@@ -702,6 +723,61 @@ Deno.serve(async (req) => {
         if (error) throw new UserError(/class_video_reviews/.test(error.message) ? 'Falta aplicar la migración de revisión de clases en Supabase' : error.message)
         // El reporte es para los administradores; a quien presenta solo se le confirma.
         return isAdmin ? { score, report } : { score: null, done: true }
+      }
+      case 'exam_bank': {
+        // Banco del examen por lotes (cada llamada cabe en el límite de tiempo): primero los
+        // objetivos y luego, por cada 2 objetivos, sus preguntas, que se guardan con el cliente del
+        // usuario (solo un admin del programa puede escribir el banco).
+        const eid = s(body.exam_id, 40)
+        const { data: ex } = await db.from('exams').select('id, kind, class_id, month, program_id, title').eq('id', eid).maybeSingle()
+        if (!ex) throw new UserError('Examen no encontrado')
+        const { data: can } = await db.rpc('exam_admin', { e: eid })
+        if (!can) throw new UserError('Solo los administradores del programa preparan el examen')
+        const ctx: string[] = [`Fecha de hoy ${today}.`]
+        if (ex.class_id) {
+          const { data: cls } = await db.from('program_classes').select('title, doctor').eq('id', ex.class_id).maybeSingle()
+          ctx.push(`Clase: ${cls?.title ?? ex.title}${cls?.doctor ? `, con ${cls.doctor}` : ''}.`)
+          const { data: rev } = await db.from('class_video_reviews').select('report, transcript, updated_at')
+            .eq('class_id', ex.class_id).order('updated_at', { ascending: false }).limit(1).maybeSingle()
+          const rep = (rev?.report ?? {}) as Json
+          if (Array.isArray(rep.objectives) && rep.objectives.length) ctx.push(`Objetivos de la revisión de la clase:\n${(rep.objectives as string[]).map((o, i) => `${i + 1}. ${o}`).join('\n')}`)
+          if (Array.isArray(rep.errors) && rep.errors.length) ctx.push(`Errores que la revisión encontró en la clase (pregunta lo correcto):\n${(rep.errors as Json[]).map((e) => `${e.text} => ${e.correction}`).join('\n')}`)
+          if (Array.isArray(rev?.transcript)) ctx.push(`Transcripción de la clase:\n${(rev!.transcript as { text: string }[]).map((x) => x.text).join(' ').slice(0, 60000)}`)
+        } else {
+          ctx.push(`Examen: ${ex.title}.`)
+        }
+        const extra = s(body.topics, 4000).trim()
+        if (extra) ctx.push(`Temas a evaluar:\n${extra}`)
+        let objectives = (Array.isArray(body.objectives) ? body.objectives : []).slice(0, 12).map((o) => s(o, 400).trim()).filter(Boolean)
+        if (!objectives.length) {
+          const r = await structured(ai, 'exam_objectives', ctx.join('\n\n'), 4000, 'low')
+          objectives = ((r.objectives as string[]) ?? []).slice(0, 8).map((o) => s(o, 400))
+          return { objectives }
+        }
+        const which = (Array.isArray(body.which) ? body.which : []).map((n) => clampInt(n, 0, objectives.length - 1, 0)).slice(0, 3)
+        const per = clampInt(body.per, 3, 10, 7)
+        const prompt = [
+          ...ctx,
+          `Objetivos del examen:\n${objectives.map((o, i) => `${i}. ${o}`).join('\n')}`,
+          `Escribe ${per} preguntas para cada uno de estos objetivos: ${which.join(', ')}.`,
+        ].join('\n\n')
+        const r = await structured(ai, 'exam_questions', prompt, 12000, 'low')
+        const rows = ((Array.isArray(r.questions) ? r.questions : []) as Json[]).map((q) => {
+          const kind = q.kind === 'corta' ? 'corta' : 'opcion'
+          const options = kind === 'opcion' ? (Array.isArray(q.options) ? q.options : []).slice(0, 6).map((o) => s(o, 400)) : []
+          const accepted = kind === 'corta' ? (Array.isArray(q.accepted) ? q.accepted : []).slice(0, 10).map((o) => s(o, 120)).filter(Boolean) : []
+          const oi = clampInt(q.objective, 0, objectives.length - 1, which[0] ?? 0)
+          return {
+            exam_id: eid, objective_idx: oi, objective: objectives[oi], kind, stem: s(q.stem, 2000),
+            options, answer_index: kind === 'opcion' ? clampInt(q.answer_index, 0, Math.max(0, options.length - 1), 0) : null,
+            accepted, explanation: s(q.explanation, 3000), difficulty: clampInt(q.difficulty, 1, 3, 2),
+            source_class: ex.class_id,
+          }
+        }).filter((q) => q.stem.length >= 5 && (q.kind === 'opcion' ? q.options.length >= 2 : q.accepted.length >= 1))
+        if (!rows.length) throw new UserError('No se generaron preguntas, intenta de nuevo')
+        const { error } = await db.from('exam_questions').insert(rows)
+        if (error) throw new UserError(/exam_questions/.test(error.message) ? 'Falta aplicar la migración del examen por clase en Supabase' : error.message)
+        return { added: rows.length }
       }
       case 'ocr': {
         const pdf = String(body.pdf ?? '')

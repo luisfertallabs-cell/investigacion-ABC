@@ -650,3 +650,47 @@ export interface ClassVideoComment {
   created_by: string | null
   created_at: string
 }
+
+export type ExamStatus = 'borrador' | 'abierto' | 'cerrado'
+export interface Exam {
+  id: string
+  program_id: string
+  kind: 'clase' | 'mensual'
+  class_id: string | null
+  month: string | null
+  title: string
+  status: ExamStatus
+  n_questions: number
+  fast_s: number
+  slow_s: number
+  mode: 'bono' | 'competencia'
+  opened_at: string | null
+  closed_at: string | null
+  created_by: string | null
+  created_at: string
+}
+export interface ExamQuestion {
+  id: string
+  exam_id: string
+  objective_idx: number
+  objective: string
+  kind: 'opcion' | 'corta'
+  stem: string
+  options: string[]
+  answer_index: number | null
+  accepted: string[]
+  explanation: string
+  difficulty: 1 | 2 | 3
+  source_class: string | null
+  active: boolean
+}
+export interface ExamAttempt { id: string; exam_id: string; user_id: string; current: number; started_at: string; finished_at: string | null; focus_events: number; questions: unknown[] }
+/** Pregunta en curso, tal como la entrega exam_next (sin la respuesta). */
+export interface ExamLive { done: boolean; idx: number; total: number; kind: 'opcion' | 'corta'; stem: string; options: string[]; elapsed_ms: number; fast_s: number; slow_s: number }
+export interface ExamResultItem { idx: number; stem: string; kind: 'opcion' | 'corta'; correct: boolean; ms: number | null; points: number; answer: string | null; right: string | null; explanation: string; objective: string }
+export interface ExamMyResult { finished: boolean; closed?: boolean; current?: number; total?: number; score?: number; correct?: number; n?: number; total_ms?: number; mode?: 'bono' | 'competencia'; fast_s?: number; slow_s?: number; items?: ExamResultItem[] }
+export interface ExamResultRow {
+  user_id: string; full_name: string | null; started_at: string; finished_at: string | null; correct: number; n: number
+  total_ms: number; score: number; focus_events: number
+  answers: { idx: number; objective: string; objective_idx: number; difficulty: number; correct: boolean | null; ms: number | null; answer: string | null }[]
+}

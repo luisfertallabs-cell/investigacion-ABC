@@ -6,6 +6,7 @@ import type { ClassVideo, ClassVideoVersion, ProgramClass } from '../../lib/type
 import { Field, Modal, useToast } from '../ui'
 import { Icon } from '../Icon'
 import { ReviewReport, ReviewRunner, VideoComments } from './ClassReview'
+import { ClassExamSection } from './ClassExam'
 import { runReview, useReviewJob } from '../../lib/transcribe'
 
 /** Estado del video y, mientras falte entregarlo, la cuenta regresiva. */
@@ -157,6 +158,8 @@ export function ClassVideoModal({ cls, video, admin, me, presenterName, name, on
             : <ReviewRunner version={latest} label="Elegir archivo del video" />}
         </section>
       )}
+
+      {(admin || status === 'publicado') && <ClassExamSection cls={cls} admin={admin} me={me} />}
 
       {admin && (status === 'revision' || status === 'aprobado' || status === 'publicado') && (
         <section className="section" style={{ marginTop: 18 }}>

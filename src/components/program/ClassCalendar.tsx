@@ -7,7 +7,7 @@ import { fmtDate } from '../../lib/format'
 import type { ClassVideo, ProgramAvailability, ProgramClass } from '../../lib/types'
 import { Field, Modal, useToast } from '../ui'
 import { Icon } from '../Icon'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ClassVideoModal, VideoChip } from './ClassVideo'
 import { countdown } from '../../lib/classVideos'
 
@@ -27,6 +27,7 @@ export default function ClassCalendar({ programId, admin, me, people, busy }: { 
   const [importing, setImporting] = useState(false)
   const [editing, setEditing] = useState<Partial<ProgramClass> | null>(null)
   const [videos, setVideos] = useState<Map<string, ClassVideo>>(new Map())
+  const [exams, setExams] = useState<Map<string, { id: string; done: boolean }>>(new Map())
   const [params, setParams] = useSearchParams()
   const open = params.get('video')
   const setOpen = (id: string | null) => { const p = new URLSearchParams(params); if (id) p.set('video', id); else p.delete('video'); setParams(p, { replace: true }) }
@@ -38,6 +39,12 @@ export default function ClassCalendar({ programId, admin, me, people, busy }: { 
     ])
     setClasses((data as ProgramClass[]) ?? [])
     setVideos(new Map(((vs as ClassVideo[]) ?? []).map((v) => [v.class_id, v])))
+    // Exámenes abiertos que la persona aún no termina (sin la migración del examen, nada).
+    if (!admin) {
+      const { data: ex } = await supabase.from('exams').select('id, class_id, status, exam_attempts(finished_at, user_id)').eq('program_id', programId).eq('status', 'abierto')
+      const rows = (ex ?? []) as { id: string; class_id: string | null; exam_attempts: { finished_at: string | null; user_id: string }[] }[]
+      setExams(new Map(rows.filter((x) => x.class_id).map((x) => [x.class_id!, { id: x.id, done: x.exam_attempts.some((a) => a.user_id === me && a.finished_at) }])))
+    }
   }
   useEffect(() => { load() }, [programId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -158,6 +165,9 @@ export default function ClassCalendar({ programId, admin, me, people, busy }: { 
                     <button className="link-chip" onClick={() => setOpen(c.id)} aria-label="Video de la clase">
                       {videos.get(c.id)?.status === 'publicado' && c.presenter_id !== me && !admin ? <span className="chip ok"><Icon name="play" />Ver clase</span> : <VideoChip cls={c} video={videos.get(c.id)} />}
                     </button>
+                  )}
+                  {!admin && exams.get(c.id) && !exams.get(c.id)!.done && c.presenter_id !== me && (
+                    <Link className="link-chip" to={`/examen/${exams.get(c.id)!.id}`}><span className="chip brand"><Icon name="quiz" />Examen</span></Link>
                   )}
                   {admin ? (
                     <select className="select sm" style={{ width: 'auto' }} value={c.presenter_id ?? ''} onChange={(e) => setPresenter(c, e.target.value)} aria-label="Presenta">
