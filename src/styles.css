@@ -1577,3 +1577,22 @@ select.authorship { width: auto; padding: 4px 26px 4px 10px; font-size: 13px; }
 .share-out { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .share-out li { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .share-out li > span { flex: 1; }
+
+/* Clases grabadas */
+.note.late { background: var(--late-soft); color: var(--late); }
+.note.soon { background: var(--soon-soft); color: var(--soon); }
+.video-steps { list-style: none; margin: 0 0 16px; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.video-steps li { font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); transition: background 0.4s var(--ease), color 0.4s var(--ease); }
+.video-steps li.done { color: var(--ink-2); }
+.video-steps li.on { background: var(--accent-soft); border-color: transparent; color: var(--ink); font-weight: 600; }
+.video-box iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius-sm); background: var(--ink); display: block; }
+.video-none { aspect-ratio: 16 / 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: var(--radius-sm); background: var(--brand-softer); color: var(--muted); font-size: 13px; }
+.video-feedback { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--soon-soft); }
+.video-feedback p { margin-top: 6px; white-space: pre-wrap; }
+.version-list { list-style: none; margin: 0; padding: 0; }
+.version-list li { padding: 10px 12px; border-left: 2px solid var(--line); transition: border-color 0.4s var(--ease); }
+.version-list li.on { border-left-color: var(--accent); }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--brand); cursor: pointer; }
+.class-row .chip { white-space: nowrap; }
+.link-chip { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 999px; }
+.link-chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

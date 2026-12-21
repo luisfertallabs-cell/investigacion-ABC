@@ -584,3 +584,36 @@ export interface Presentation {
   sources: { title: string; url: string }[]
   created_at: string
 }
+
+export type VideoStatus = 'pendiente' | 'revision' | 'correcciones' | 'aprobado' | 'publicado'
+
+export interface ClassVideo {
+  class_id: string
+  program_id: string
+  presenter_id: string | null
+  status: VideoStatus
+  version: number
+  published_url: string | null
+  published_at: string | null
+  decided_by: string | null
+  decided_at: string | null
+  feedback: string
+  coauthor_id: string | null
+  coauthor_name: string | null
+  updated_at: string
+}
+
+export interface ClassVideoVersion {
+  id: string
+  class_id: string
+  version: number
+  url: string
+  note: string
+  minutes: number | null
+  uploaded_by: string | null
+  created_at: string
+  decision: 'correcciones' | 'aprobado' | null
+  feedback: string
+  decided_by: string | null
+  decided_at: string | null
+}
