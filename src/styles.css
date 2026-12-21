@@ -1570,3 +1570,10 @@ select.authorship { width: auto; padding: 4px 26px 4px 10px; font-size: 13px; }
   .reading-progress { grid-template-columns: 1fr; gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .guide-box { animation: none; } }
+
+/* Planes compartidos */
+.share-card h3 { margin-top: 4px; }
+.share-msg { margin-top: 10px; padding: 10px 14px; border-left: 2px solid var(--line); color: var(--muted); font-style: italic; }
+.share-out { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.share-out li { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.share-out li > span { flex: 1; }

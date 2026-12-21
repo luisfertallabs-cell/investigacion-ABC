@@ -11,6 +11,7 @@ import type { StudyPlan, StudyTopic } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import MotivationPanel from '../../components/study/Motivation'
+import { RequestPlanModal, SharesPanel } from '../../components/study/PlanShare'
 
 export default function StudyHome() {
   const { profile } = useAuth()
@@ -22,6 +23,8 @@ export default function StudyHome() {
   const [creating, setCreating] = useState(false)
   const [allTopics, setAllTopics] = useState<StudyTopic[]>([])
   const [progress, setProg] = useState<Map<string, TopicStatus>>(new Map())
+  const [asking, setAsking] = useState(false)
+  const [shareKey, setShareKey] = useState(0)
 
   const load = async () => {
     if (!profile) return
@@ -60,6 +63,7 @@ export default function StudyHome() {
         </div>
         <div className="row wrap">
           <Link to="/estudio/sistemas" className="btn ghost"><Icon name="compass" />Por sistemas</Link>
+          <button className="btn ghost" onClick={() => setAsking(true)}><Icon name="users" />Pedir un plan</button>
           <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />Nuevo plan</button>
         </div>
       </div>
@@ -103,6 +107,8 @@ export default function StudyHome() {
         )}
       </section>
 
+      <SharesPanel plans={plans ?? []} reloadKey={shareKey} onChange={load} />
+
       <section className="section">
         <div className="section-head"><h2>Planes</h2></div>
         {!plans ? <Skeleton n={2} /> : !plans.length ? null : (
@@ -120,7 +126,7 @@ export default function StudyHome() {
                 {p.description && <p className="small muted clamp" style={{ marginTop: 6 }}>{p.description}</p>}
                 <p className="tiny muted" style={{ marginTop: 10 }}>
                   {p.start_date ? `${fmtDate(p.start_date, { month: 'short', year: 'numeric' })} al ${fmtDate(p.end_date, { month: 'short', year: 'numeric' })}` : 'Sin periodo'}
-                  {p.user_id !== profile?.id ? ', compartido contigo' : ''}
+                  {p.user_id !== profile?.id ? ', compartido contigo' : p.copied_at ? `, copia recibida el ${fmtDate(p.copied_at)}` : ''}
                 </p>
                 {st.total > 0 && (
                   <>
@@ -140,6 +146,7 @@ export default function StudyHome() {
       </section>
 
       {creating && <NewPlan onClose={() => setCreating(false)} />}
+      {asking && <RequestPlanModal onClose={() => setAsking(false)} onDone={() => setShareKey((k) => k + 1)} />}
     </>
   )
 }

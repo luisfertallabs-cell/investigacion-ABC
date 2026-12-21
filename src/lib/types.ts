@@ -471,8 +471,25 @@ export interface StudyPlan {
   start_date: string | null
   end_date: string | null
   source_text: string
+  copied_from?: string | null
+  copied_at?: string | null
   created_at: string
 }
+
+export interface PlanShare {
+  id: string
+  kind: 'envio' | 'solicitud'
+  plan_id: string | null
+  from_user: string
+  to_user: string
+  message: string
+  status: 'pendiente' | 'aceptada' | 'rechazada'
+  copy_plan_id: string | null
+  created_at: string
+  answered_at: string | null
+}
+
+export interface PlanPreview { title: string; description: string; start_date: string | null; end_date: string | null; topics: number; subtopics: number; months: number; sample: string[] }
 
 export interface StudyTopic {
   id: string

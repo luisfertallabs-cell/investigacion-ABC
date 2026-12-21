@@ -10,6 +10,7 @@ import type { Quiz, QuizQuestion, StudyPlan, StudyTopic } from '../../lib/types'
 import { Empty, Field, Modal, Progress, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import Rename from '../../components/Rename'
+import { SendPlanModal } from '../../components/study/PlanShare'
 
 export default function PlanView() {
   const { id } = useParams()
@@ -24,6 +25,7 @@ export default function PlanView() {
   const [adding, setAdding] = useState<string | null>(null)
   const [busyMonth, setBusyMonth] = useState('')
   const [progress, setProg] = useState<Map<string, TopicStatus>>(new Map())
+  const [sharing, setSharing] = useState(false)
 
   const load = async () => {
     const { data: p } = await supabase.from('study_plans').select('*').eq('id', id).maybeSingle()
@@ -95,12 +97,13 @@ export default function PlanView() {
           <div className="eyebrow">{program ? `Programa ${program}` : 'Plan personal'}</div>
           <div className="title-row"><h1>{plan.title}</h1>{editor && <Rename table="study_plans" id={plan.id} value={plan.title} what="nombre del plan" onDone={(title) => setPlan({ ...plan, title })} />}</div>
           <p className="muted small" style={{ marginTop: 6 }}>
-            {plan.start_date ? `${fmtDate(plan.start_date)} al ${fmtDate(plan.end_date)}` : 'Sin periodo'}{plan.description ? `, ${plan.description}` : ''}
+            {plan.start_date ? `${fmtDate(plan.start_date)} al ${fmtDate(plan.end_date)}` : 'Sin periodo'}{plan.description ? `, ${plan.description}` : ''}{plan.copied_at ? `, copia recibida el ${fmtDate(plan.copied_at)}` : ''}
           </p>
         </div>
         <div className="row wrap">
           <Link to={`/estudio/fuentes?plan=${plan.id}`} className="btn ghost"><Icon name="book" />Fuentes</Link>
           {editor && <button className="btn ghost" onClick={() => setAdding('')}><Icon name="plus" />Tema</button>}
+          {editor && <button className="btn ghost" onClick={() => setSharing(true)}><Icon name="send" />Compartir</button>}
           {plan.user_id === profile?.id && <button className="btn quiet" onClick={removePlan} aria-label="Eliminar plan"><Icon name="trash" /></button>}
         </div>
       </div>
@@ -167,6 +170,7 @@ export default function PlanView() {
       </section>
 
       {adding !== null && <AddTopic planId={plan.id} month={adding} parents={topics.filter((t) => !t.parent_id)} onClose={() => setAdding(null)} onDone={() => { setAdding(null); load() }} />}
+      {sharing && <SendPlanModal plan={plan} onClose={() => setSharing(false)} />}
     </>
   )
 }
