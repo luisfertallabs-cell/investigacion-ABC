@@ -66,7 +66,6 @@ export const MEMBER_ROLES = [
 export const AGENDA_CATEGORIES: { value: AgendaCategory; label: string; hint: string }[] = [
   { value: 'investigacion', label: 'Investigación', hint: 'Lecturas, captura, redacción' },
   { value: 'clase', label: 'Clase', hint: 'Sesiones, temas, exámenes' },
-  { value: 'evolucion', label: 'Notas de evolución', hint: 'Usa folio o cama, nunca nombre ni expediente' },
   { value: 'dia', label: 'Notas del día', hint: 'Pendientes generales' },
   { value: 'guardia', label: 'Guardia', hint: 'Turno, servicio y sede' },
 ]

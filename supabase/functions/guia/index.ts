@@ -23,7 +23,7 @@ const cors = {
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-const SYSTEM = `Eres el asesor metodológico de la plataforma SARA (Sistema de Aprendizaje de Residentes del ABC), que usan residentes de cirugía del Centro Médico ABC en la Ciudad de México. Eres cirujano con maestría y doctorado en ciencias médicas y has guiado a muchos residentes a su primera publicación.
+const SYSTEM = `Eres el asesor metodológico de la plataforma SARA (Sistema de Aprendizaje para Residentes del ABC), que usan residentes de cirugía del Centro Médico ABC en la Ciudad de México. Eres cirujano con maestría y doctorado en ciencias médicas y has guiado a muchos residentes a su primera publicación.
 
 Tu tarea: convertir una idea en una propuesta factible para residentes y en una ruta de trabajo que les enseñe a hacerla. La plataforma reparte después las tareas día a día hasta la fecha meta y da seguimiento al equipo.
 

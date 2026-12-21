@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>SARA</title>
+  <defs>
+    <clipPath id="head"><path d="M77 268C77 182 160 132 256 132C352 132 435 182 435 268C435 345 342 393 292 414C272 422 240 422 220 414C170 393 77 345 77 268Z"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#D4704C"/>
+  <circle cx="74" cy="266" r="17" fill="#2F4470"/>
+  <circle cx="438" cy="266" r="17" fill="#2F4470"/>
+  <path d="M77 268C77 182 160 132 256 132C352 132 435 182 435 268C435 345 342 393 292 414C272 422 240 422 220 414C170 393 77 345 77 268Z" fill="#2F4470"/>
+  <path clip-path="url(#head)" d="M40 100H472V258Q256 236 40 258Z" fill="#F6F1E7"/>
+  <circle cx="196" cy="302" r="20" fill="#0F1626"/>
+  <circle cx="316" cy="302" r="20" fill="#0F1626"/>
+  <circle cx="203" cy="295" r="6.5" fill="#FFFFFF"/>
+  <circle cx="323" cy="295" r="6.5" fill="#FFFFFF"/>
+  <ellipse cx="256" cy="372" rx="27" ry="18" fill="#0F1626"/>
+  <ellipse cx="249" cy="366" rx="9" ry="4.5" fill="#8A93A6"/>
+</svg>

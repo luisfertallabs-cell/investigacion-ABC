@@ -53,7 +53,6 @@ export default function Layout({ children }: { children: ReactNode }) {
   const general: Item[] = [
     { to: '/', icon: 'home', label: 'Inicio', end: true },
     { to: '/agenda', icon: 'agenda', label: 'Agenda' },
-    { to: '/pacientes', icon: 'clipboard', label: 'Pacientes' },
     { to: '/comunidad', icon: 'users', label: 'Comunidad' },
     { to: '/mensajes', icon: 'message', label: 'Mensajes', count: unread },
     { to: '/asesor', icon: 'ask', label: 'Conversaciones' },
@@ -74,8 +73,8 @@ export default function Layout({ children }: { children: ReactNode }) {
     <div className="shell">
       <aside className="sidebar">
         <Link to="/" className="brand">
-          <img src="./favicon.png" alt="" />
-          <span>SARA<small>Sistema de Aprendizaje de Residentes del ABC</small></span>
+          <img src="./sara.svg" alt="" />
+          <span>SARA<small>Sistema de Aprendizaje para Residentes del ABC</small></span>
         </Link>
         <div className="switch" role="tablist" aria-label="Ventana">
           <Link to="/estudio" className={space === 'estudio' ? 'on' : ''} role="tab" aria-selected={space === 'estudio'}><Icon name="book" />Estudio</Link>
@@ -98,10 +97,9 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <main className="main">
         <div className="mobile-top">
-          <span className="mobile-brand"><img src="./favicon.png" alt="" />SARA</span>
+          <span className="mobile-brand"><img src="./sara.svg" alt="" />SARA</span>
           <div className="row" style={{ gap: 2 }}>
             <NavLink to="/avisos" className="icon-btn badge-host" aria-label="Avisos"><Icon name="bell" />{!!notices && <span className="count">{notices}</span>}</NavLink>
-            <NavLink to="/pacientes" className="icon-btn" aria-label="Pacientes"><Icon name="clipboard" /></NavLink>
             <NavLink to="/asesor" className="icon-btn" aria-label="Conversaciones"><Icon name="ask" /></NavLink>
             {isCoordinator && <NavLink to="/equipo" className="icon-btn" aria-label="Equipo"><Icon name="user" /></NavLink>}
             <NavLink to="/perfil" className="mobile-me" aria-label="Perfil"><span className="avatar">{initials(profile?.full_name ?? '')}</span></NavLink>

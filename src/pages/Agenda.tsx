@@ -277,7 +277,7 @@ function Row({ item, onToggle, onEdit, from }: { item: AgendaItem; onToggle: (i:
       <button className={`task-check${done ? ' on' : ''}`} onClick={() => onToggle(item)} aria-label={done ? 'Marcar pendiente' : 'Tachar'}>
         {done && <Icon name="check" />}
       </button>
-      <i className={`dot cat-${item.category}`} title={cat?.label} />
+      <i className={`dot cat-${item.category}`} title={cat?.label ?? 'Notas'} />
       <div className="agenda-title" onClick={() => onEdit(item)}>
         <span>{item.title}</span>
         {(item.notes || item.due_time || from) && (
