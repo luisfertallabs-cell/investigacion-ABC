@@ -1,16 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { allCongresses, congressVisible, matchesUser } from '../lib/data'
 import { daysUntil, fmtDate, fmtRange } from '../lib/format'
-import type { Congress, CongressPlan } from '../lib/types'
+import type { Congress, CongressPlan, ResearchCall } from '../lib/types'
+import { usePrograms } from '../lib/programs'
+import { CallModal, DatesView } from '../components/congress/Dates'
 import { milestones } from '../lib/roadmap'
 import { DateBox, Deadline, Empty, Field, Modal, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 
-type View = 'plan' | 'convocatorias' | 'proximos' | 'pasados'
+type View = 'plan' | 'fechas' | 'convocatorias' | 'proximos' | 'pasados'
 const VIEWS: { id: View; label: string }[] = [
   { id: 'plan', label: 'Mi plan' },
+  { id: 'fechas', label: 'Calendario de fechas' },
   { id: 'convocatorias', label: 'Convocatorias abiertas' },
   { id: 'proximos', label: 'Próximos' },
   { id: 'pasados', label: 'Pasados' },
@@ -20,7 +24,11 @@ export default function Congresses() {
   const { profile, isCoordinator, specialties, specialtyName, refreshProfile } = useAuth()
   const toast = useToast()
   const [items, setItems] = useState<Congress[] | null>(null)
-  const [view, setView] = useState<View>('convocatorias')
+  const [params] = useSearchParams()
+  const [view, setView] = useState<View>(() => (VIEWS.some((v) => v.id === params.get('tab')) ? params.get('tab') as View : 'convocatorias'))
+  const { items: programs } = usePrograms(profile?.id)
+  const [calls, setCalls] = useState<ResearchCall[]>([])
+  const [call, setCall] = useState<Partial<ResearchCall> | null>(null)
   const [mine, setMine] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [editing, setEditing] = useState<Partial<Congress> | null>(null)
@@ -28,11 +36,18 @@ export default function Congresses() {
 
   const [plans, setPlans] = useState<CongressPlan[]>([])
   const load = () => allCongresses().then(setItems)
+  const loadCalls = () => supabase.from('research_calls').select('*').order('deadline').then((r) => setCalls((r.data as ResearchCall[]) ?? []))
   const loadPlans = () => supabase.from('congress_plans').select('*').then((r) => setPlans((r.data as CongressPlan[]) ?? []))
-  useEffect(() => { load(); loadPlans() }, [])
-  useEffect(() => { if (plans.length && view === 'convocatorias' && !sessionStorage.getItem('cong-view')) setView('plan') }, [plans.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); loadPlans(); loadCalls() }, [])
+  useEffect(() => { if (plans.length && view === 'convocatorias' && !params.get('tab') && !sessionStorage.getItem('cong-view')) setView('plan') }, [plans.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!profile) return null
+  // Coordinación y quien administra un programa cargan congresos y convocatorias; cada quien edita lo suyo.
+  const adminOf = (programs ?? []).filter((p) => p.my?.role === 'admin' && p.my.status === 'aceptado')
+  const canAdd = isCoordinator || adminOf.length > 0
+  const canEdit = (c: Congress) => isCoordinator || (!!c.created_by && c.created_by === profile.id)
+  const canEditCall = (k: ResearchCall) => isCoordinator || k.created_by === profile.id || (!!k.program_id && adminOf.some((p) => p.id === k.program_id))
+  const openCalls = calls.filter((k) => (daysUntil(k.deadline) ?? -1) >= 0)
   const forMe = (c: Congress) => matchesUser(c.specialty_id, profile.specialty_id, profile.subspecialty_id, specialties) || !c.specialty_id
   const ends = (c: Congress) => daysUntil(c.end_date ?? c.start_date)
 
@@ -104,7 +119,8 @@ export default function Congresses() {
           <label className="check small"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Mi área</label>
           {isCoordinator && <label className="check small"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />Ver todos</label>}
           <button className="btn ghost sm" onClick={() => setPrefs(followed)}>Subespecialidades{followed.length ? ` (${followed.length})` : ''}</button>
-          {isCoordinator && <button className="btn primary" onClick={() => setEditing({ confirmed: true })}><Icon name="plus" />Congreso</button>}
+          {canAdd && <button className="btn ghost" onClick={() => setCall({ kind: 'convocatoria' })}><Icon name="plus" />Convocatoria</button>}
+          {canAdd && <button className="btn primary" onClick={() => setEditing({ confirmed: true })}><Icon name="plus" />Congreso</button>}
         </div>
       </div>
 
@@ -112,8 +128,31 @@ export default function Congresses() {
         {VIEWS.map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => { sessionStorage.setItem('cong-view', v.id); setView(v.id) }}>{v.label}{v.id === 'plan' && planned.length ? ` (${planned.length})` : ''}</button>)}
       </div>
 
+      {view === 'convocatorias' && openCalls.length > 0 && (
+        <section className="calls-strip">
+          <div className="eyebrow" style={{ marginBottom: 8 }}>Becas, premios y concursos</div>
+          <div className="stack" style={{ gap: 8 }}>
+            {openCalls.slice(0, 6).map((k) => (
+              <div key={k.id} className="call-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="strong">{k.title}</div>
+                  <div className="tiny muted">{[k.organizer, `cierra el ${fmtDate(k.deadline)}`].filter(Boolean).join(', ')}</div>
+                </div>
+                <Deadline date={k.deadline} />
+                {k.url && <a className="icon-btn" href={k.url} target="_blank" rel="noreferrer" aria-label="Sitio oficial"><Icon name="link" /></a>}
+                {canEditCall(k) && <button className="icon-btn" onClick={() => setCall(k)} aria-label="Editar"><Icon name="edit" /></button>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {view === 'plan' && <p className="small muted" style={{ marginBottom: 16 }}>Marca con estrella los congresos a los que quieres mandar trabajos. La plataforma calcula hitos internos desde el cierre (planear 90 días antes, borrador 30, revisión 14, envío 3) y te avisa en Seguimiento.</p>}
-      {!items ? <Skeleton h={100} n={4} /> : !list.length ? <Empty icon="calendar">{view === 'plan' ? 'Aún no marcas congresos con estrella' : 'Sin congresos en esta vista'}</Empty> : (
+      {view === 'fechas' ? (!items ? <Skeleton h={100} n={4} /> : (
+        <>
+          <p className="small muted" style={{ marginBottom: 16 }}>Cierres de envío, congresos, becas, premios y concursos de los próximos 12 meses. {canAdd ? 'Como administrador puedes agregar convocatorias y congresos.' : 'Los administradores de cada programa las mantienen al día.'}</p>
+          <DatesView congresses={(items ?? []).filter((c) => showAll || congressVisible(c, followed, specialties) || plans.some((p) => p.congress_id === c.id)).filter((c) => !mine || forMe(c))} calls={calls} canEditCall={canEditCall} onEditCall={(k) => setCall(k)} />
+        </>
+      )) : !items ? <Skeleton h={100} n={4} /> : !list.length ? <Empty icon="calendar">{view === 'plan' ? 'Aún no marcas congresos con estrella' : 'Sin congresos en esta vista'}</Empty> : (
         <div className="stack stagger" key={view + String(mine) + String(showAll)}>
           {list.map((c) => {
             const callOpen = (daysUntil(c.abstract_deadline) ?? -1) >= 0
@@ -167,7 +206,7 @@ export default function Congresses() {
                 <div className="row" style={{ gap: 2 }}>
                   <button className={`icon-btn star${planOf(c.id) ? ' on' : ''}`} onClick={() => toggleStar(c)} aria-label={planOf(c.id) ? 'Quitar de mi plan' : 'Agregar a mi plan'} aria-pressed={!!planOf(c.id)}><Icon name="star" /></button>
                   {c.url && <a className="icon-btn" href={c.url} target="_blank" rel="noreferrer" aria-label="Sitio oficial"><Icon name="link" /></a>}
-                  {isCoordinator && <button className="icon-btn" onClick={() => setEditing(c)} aria-label="Editar"><Icon name="edit" /></button>}
+                  {canEdit(c) && <button className="icon-btn" onClick={() => setEditing(c)} aria-label="Editar"><Icon name="edit" /></button>}
                 </div>
               </div>
             )
@@ -203,6 +242,8 @@ export default function Congresses() {
           </div>
         </Modal>
       )}
+
+      {call && <CallModal call={call} programs={programs ?? []} isCoordinator={isCoordinator} onClose={() => setCall(null)} onSaved={() => { setCall(null); loadCalls() }} />}
 
       {editing && (
         <Modal wide title={editing.id ? 'Editar congreso' : 'Nuevo congreso'} onClose={() => setEditing(null)} footer={<>

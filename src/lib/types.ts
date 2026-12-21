@@ -40,6 +40,36 @@ export interface Congress {
   abstract_deadline: string | null
   url: string | null
   confirmed: boolean
+  created_by?: string | null
+}
+
+export interface ResearchCall {
+  id: string
+  title: string
+  kind: 'convocatoria' | 'beca' | 'premio' | 'concurso' | 'curso' | 'otro'
+  organizer: string | null
+  deadline: string
+  event_date: string | null
+  url: string | null
+  notes: string
+  program_id: string | null
+  specialty_id: number | null
+  created_by: string | null
+  created_at: string
+}
+
+export interface PortfolioItem {
+  id: string
+  user_id: string
+  kind: 'publicacion' | 'presentacion' | 'capitulo' | 'premio' | 'curso' | 'otro'
+  title: string
+  authors: string
+  venue: string
+  year: number | null
+  doi: string | null
+  url: string | null
+  notes: string
+  created_at: string
 }
 
 export interface Project {

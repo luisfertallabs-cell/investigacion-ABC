@@ -20,7 +20,7 @@ const STUDY: Item[] = [
   { to: '/estudio/sistemas', icon: 'compass', label: 'Por sistemas' },
   { to: '/estudio/fuentes', icon: 'layers', label: 'Fuentes' },
 ]
-const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos|avisos)/
+const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|congresos|avisos|portafolio)/
 
 /** Estructura: barra lateral oscura con las dos ventanas (Estudio e Investigación) y lo general. */
 export default function Layout({ children }: { children: ReactNode }) {
@@ -56,6 +56,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     { to: '/referencias', icon: 'quote', label: 'Referencias' },
     { to: '/documentos', icon: 'doc', label: 'Documentos' },
     { to: '/congresos', icon: 'calendar', label: 'Congresos' },
+    { to: '/portafolio', icon: 'star', label: 'Portafolio' },
   ]
   const general: Item[] = [
     { to: '/', icon: 'home', label: 'Inicio', end: true },

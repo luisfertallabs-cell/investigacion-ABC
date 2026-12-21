@@ -49,6 +49,7 @@ export default function Profile() {
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
+          <Link className="btn ghost" to="/portafolio"><Icon name="star" />Mi portafolio</Link>
           <Link className="btn ghost" to="/eliminados"><Icon name="trash" />Eliminados</Link>
           <button className="btn ghost" onClick={signOut}><Icon name="logout" />Salir</button>
         </div>

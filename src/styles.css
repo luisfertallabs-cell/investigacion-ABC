@@ -1479,3 +1479,41 @@ select.authorship { width: auto; padding: 4px 26px 4px 10px; font-size: 13px; }
 }
 .class-row { flex-wrap: wrap; row-gap: 8px; }
 .class-row > div:last-child { margin-left: auto; white-space: nowrap; }
+
+/* Calendario de fechas y convocatorias */
+.dates { display: flex; flex-direction: column; gap: 22px; }
+.dates-title { font-size: 20px; margin: 0 0 10px; }
+.card.flush { padding: 4px 0; }
+.dates-row { display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.dates-row:last-child { border-bottom: 0; }
+.dates-day { width: 40px; flex: none; text-align: center; line-height: 1.1; }
+.dates-day b { display: block; font-size: 20px; font-family: 'EB Garamond', Georgia, serif; color: var(--ink); }
+.dates-day span { font-size: 11px; color: var(--muted); text-transform: capitalize; }
+.dates-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--line-2); }
+.dates-row.cierre .dates-dot { background: var(--accent); }
+.dates-row.convocatoria .dates-dot { background: var(--brand); }
+.calls-strip { margin-bottom: 22px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.call-row { display: flex; align-items: center; gap: 10px; }
+@media (max-width: 640px) { .dates-row { padding: 12px 14px; gap: 10px; } }
+
+/* Portafolio ------------------------------------------------------------------ */
+.portfolio { display: grid; gap: 18px; }
+.portfolio-print-head { display: none; }
+.portfolio-section h2 { margin-bottom: 12px; }
+.portfolio-list { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
+.portfolio-list li { line-height: 1.55; }
+.portfolio-list li > div:first-child { display: inline; }
+.portfolio-list li a { word-break: break-all; }
+.portfolio-title { font-weight: 500; }
+.portfolio-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; vertical-align: middle; }
+.portfolio-actions .icon-btn { width: 28px; height: 28px; }
+.activity-stats .stat { display: grid; gap: 2px; }
+@media print {
+  .section-chips, .ask-fab, .assistant-panel { display: none !important; }
+  .portfolio-print-head { display: block; margin-bottom: 10px; }
+  .portfolio-print-head h1 { font-family: 'EB Garamond', Georgia, serif; font-size: 26px; margin: 0; }
+  .portfolio-section { border: 0; box-shadow: none; padding: 0; break-inside: avoid-page; }
+}
+.celebrate { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; border-color: var(--accent); background: var(--accent-soft, var(--surface)); animation: rise 0.5s var(--ease) both; }
+.celebrate .strong { font-family: 'EB Garamond', Georgia, serif; font-size: 19px; }
+@media (prefers-reduced-motion: reduce) { .celebrate { animation: none; } }

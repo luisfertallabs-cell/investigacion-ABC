@@ -21,6 +21,7 @@ import SubmissionsTab from '../components/project/SubmissionsTab'
 import { studyType } from '../lib/roadmap'
 import RefManager from '../components/refs/RefManager'
 import ProjectPulse from '../components/project/ProjectPulse'
+import Celebration from '../components/project/Celebration'
 import StagesTab, { useChecklist, type Mark } from '../components/project/StagesTab'
 import DocsList from '../components/docs/DocsList'
 import { useProjectLive } from '../lib/notifications'
@@ -128,6 +129,7 @@ export default function ProjectDetail() {
         {manage && <Link to={`/proyectos/${id}/editar`} className="btn ghost"><Icon name="edit" />Editar</Link>}
       </div>
 
+      {full && <Celebration project={project} rev={rev} />}
       <div className={full ? 'grid two detail-top' : 'stack'} style={{ marginBottom: 28 }}>
         {(project.summary || project.question) && (
           <div className="card flat stack" style={{ gap: 12 }}>
