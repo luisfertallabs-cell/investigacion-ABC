@@ -1,7 +1,7 @@
 name: Desplegar IA en Supabase
 
 # Pasa la clave de Anthropic guardada en GitHub a Supabase y despliega las
-# Edge Functions de IA (asesor, notas, guia, ia). Opcionalmente aplica las
+# Edge Functions (asesor, notas, guia, ia y codigo). Opcionalmente aplica las
 # migraciones pendientes de la base de datos.
 #
 # Secrets (Settings, Secrets and variables, Actions, Repository secrets):
@@ -10,10 +10,14 @@ name: Desplegar IA en Supabase
 #   SUPABASE_URL           obligatorio (ya existe para el sitio), de aquí sale el project ref
 #   SUPABASE_ANON_KEY      opcional aquí, solo para comprobar al final que las funciones responden
 #   SUPABASE_DB_URL        opcional, solo para aplicar migraciones (cadena del Session pooler)
+#   RESEND_API_KEY         para los códigos de administrador de programas (resend.com, API Keys)
+#   OWNER_EMAIL            correo del dueño de la plataforma, que recibe y autoriza esos códigos
 #
 # Variables opcionales (pestaña Variables, no Secrets): ADVISOR_MODEL, ADVISOR_DAILY_LIMIT,
 # NOTES_MODEL, NOTES_DAILY_LIMIT, GUIDE_MODEL, GUIDE_DAILY_LIMIT, IA_MODEL, IA_DAILY_LIMIT,
-# IA_TIMEOUT_SECONDS (140 por omisión; con un plan de pago de Supabase se puede subir a 380).
+# IA_TIMEOUT_SECONDS (140 por omisión; con un plan de pago de Supabase se puede subir a 380),
+# RESEND_FROM (remitente verificado en Resend; por omisión SARA <onboarding@resend.dev>) y
+# SITE_URL (enlace al sitio en el correo de autorización).
 
 on:
   push:
@@ -53,6 +57,8 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -77,6 +83,9 @@ jobs:
             exit 1
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          if [ -z "$RESEND_API_KEY" ] || [ -z "$OWNER_EMAIL" ]; then
+            echo "::warning::Sin RESEND_API_KEY u OWNER_EMAIL los códigos para administrar programas no se pueden enviar."
+          fi
           echo "Proyecto de Supabase: $ref"
 
       - name: Comprobar la clave de Anthropic
@@ -101,18 +110,20 @@ jobs:
           IA_MODEL: ${{ vars.IA_MODEL }}
           IA_DAILY_LIMIT: ${{ vars.IA_DAILY_LIMIT }}
           IA_TIMEOUT_SECONDS: ${{ vars.IA_TIMEOUT_SECONDS }}
+          RESEND_FROM: ${{ vars.RESEND_FROM }}
+          SITE_URL: ${{ vars.SITE_URL }}
         run: |
           f="$RUNNER_TEMP/supabase-secrets.env"
           umask 077
           echo "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY" > "$f"
-          for v in ADVISOR_MODEL ADVISOR_DAILY_LIMIT NOTES_MODEL NOTES_DAILY_LIMIT GUIDE_MODEL GUIDE_DAILY_LIMIT IA_MODEL IA_DAILY_LIMIT IA_TIMEOUT_SECONDS; do
+          for v in ADVISOR_MODEL ADVISOR_DAILY_LIMIT NOTES_MODEL NOTES_DAILY_LIMIT GUIDE_MODEL GUIDE_DAILY_LIMIT IA_MODEL IA_DAILY_LIMIT IA_TIMEOUT_SECONDS RESEND_API_KEY OWNER_EMAIL RESEND_FROM SITE_URL; do
             val="${!v}"
             [ -n "$val" ] && echo "$v=$val" >> "$f"
           done
           npx --yes "$SUPABASE_CLI" secrets set --env-file "$f" --remote="$REF" --yes
           rm -f "$f"
 
-      - name: Desplegar Edge Functions (asesor, notas, guia, ia)
+      - name: Desplegar Edge Functions (asesor, notas, guia, ia, codigo)
         env:
           REF: ${{ steps.ref.outputs.ref }}
         run: npx --yes "$SUPABASE_CLI" functions deploy --remote="$REF" --use-api --yes
@@ -122,7 +133,7 @@ jobs:
         run: |
           base="${SUPABASE_URL%/}/functions/v1"
           mal=""
-          for fn in asesor notas guia ia; do
+          for fn in asesor notas guia ia codigo; do
             code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/$fn" \
               -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
               -H 'Content-Type: application/json' -d '{}')
@@ -133,7 +144,7 @@ jobs:
             echo "::error::No se encontraron:$mal"
             exit 1
           fi
-          echo "Las cuatro funciones están desplegadas. Piden sesión de usuario, por eso responden 401 sin iniciar sesión."
+          echo "Las cinco funciones están desplegadas. Piden sesión de usuario, por eso responden 401 sin iniciar sesión."
 
   migraciones:
     name: Migraciones de la base de datos

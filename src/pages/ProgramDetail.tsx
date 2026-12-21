@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { useDirectory } from '../lib/directory'
 import { usePresence } from '../lib/presence'
 import { fmtDate, initials } from '../lib/format'
-import type { Activity, Program, ProgramMember, SharedDoc, StudyPlan } from '../lib/types'
+import type { Activity, Program, ProgramAvailability, ProgramMember, SharedDoc, StudyPlan } from '../lib/types'
 import { Empty, Modal, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import ScheduleImport from '../components/ScheduleImport'
+import AdminAccess from '../components/program/AdminAccess'
+import Availability from '../components/program/Availability'
+import ClassCalendar from '../components/program/ClassCalendar'
 
 const KIND_LABEL: Record<Activity['kind'], string> = {
-  tarea: 'Tareas', registro: 'Registros', envio: 'Envíos', estudio: 'Tarjetas', evaluacion: 'Evaluaciones', mensaje: 'Mensajes',
+  tarea: 'Tareas', registro: 'Registros', envio: 'Envíos', estudio: 'Tarjetas', evaluacion: 'Evaluaciones', mensaje: 'Mensajes', tiempo: 'Minutos de estudio',
 }
+
+type Tab = 'integrantes' | 'clases' | 'disponibilidad' | 'registro'
 
 /** Detalle de un programa: integrantes, conexión, actividad, solicitudes y guardias. */
 export default function ProgramDetail() {
@@ -30,6 +35,10 @@ export default function ProgramDetail() {
   const [importing, setImporting] = useState(false)
   const [sel, setSel] = useState<string | null>(null)
   const [detail, setDetail] = useState<string | null>(null)
+  const [access, setAccess] = useState(false)
+  const [busy, setBusy] = useState<ProgramAvailability[]>([])
+  const [params, setParams] = useSearchParams()
+  const tab = (params.get('tab') as Tab) || 'integrantes'
 
   const me = members.find((m) => m.user_id === profile?.id)
   const admin = isCoordinator || (me?.role === 'admin' && me.status === 'aceptado')
@@ -41,10 +50,10 @@ export default function ProgramDetail() {
     const { data: ms } = await supabase.from('program_members').select('*').eq('program_id', id)
     const list = (ms as ProgramMember[]) ?? []
     setMembers(list)
-    const since = new Date(); since.setDate(since.getDate() - 30)
+    const since = new Date(); since.setDate(since.getDate() - 90)
     const ids = list.filter((m) => m.status === 'aceptado').map((m) => m.user_id)
     const [{ data: act }, { data: sp }, { data: sd }] = await Promise.all([
-      ids.length ? supabase.from('activity').select('*').in('user_id', ids).gte('created_at', since.toISOString()).order('created_at', { ascending: false }).limit(500) : Promise.resolve({ data: [] }),
+      ids.length ? supabase.from('activity').select('*').in('user_id', ids).gte('created_at', since.toISOString()).order('created_at', { ascending: false }).limit(1500) : Promise.resolve({ data: [] }),
       supabase.from('study_plans').select('*').eq('program_id', id),
       supabase.from('shared_docs').select('*').eq('program_id', id).order('created_at', { ascending: false }),
     ])
@@ -59,9 +68,11 @@ export default function ProgramDetail() {
   const requests = members.filter((m) => m.status === 'solicitado')
   const coordinators = accepted.filter((m) => m.role === 'admin')
 
+  const month = useMemo(() => { const d = new Date(); d.setDate(d.getDate() - 30); return d.toISOString() }, [])
   const stats = useMemo(() => {
     const m = new Map<string, { total: number; last: string | null; byKind: Partial<Record<Activity['kind'], number>> }>()
     for (const a of activity) {
+      if (a.created_at < month) continue
       const s = m.get(a.user_id) ?? { total: 0, last: null, byKind: {} }
       s.total += a.n
       s.byKind[a.kind] = (s.byKind[a.kind] ?? 0) + a.n
@@ -69,7 +80,7 @@ export default function ProgramDetail() {
       m.set(a.user_id, s)
     }
     return m
-  }, [activity])
+  }, [activity, month])
 
   const update = async (uid: string, patch: Partial<ProgramMember>) => {
     const { error } = await supabase.from('program_members').update(patch).eq('program_id', id).eq('user_id', uid)
@@ -80,22 +91,22 @@ export default function ProgramDetail() {
     await supabase.from('program_members').delete().eq('program_id', id).eq('user_id', uid)
     load()
   }
-  const designateMe = async () => {
-    if (!profile || !confirm('Te vas a designar coordinador del programa. Todos los integrantes recibirán un aviso con tu nombre y podrás ver su actividad, aceptar solicitudes y administrar el programa. ¿Continuar?')) return
-    const { error } = await supabase.from('program_members').update({ role: 'admin' }).eq('program_id', id).eq('user_id', profile.id)
-    if (error) toast(error.message); else { toast('Ahora coordinas el programa; se avisó a los integrantes'); load() }
-  }
   const stepDown = async () => {
     if (!profile) return
     const others = accepted.filter((m) => m.role === 'admin' && m.user_id !== profile.id).length
-    if (!others && !isCoordinator) { toast('Nombra a otro coordinador antes de dejar de serlo'); return }
-    if (!confirm('¿Dejar de coordinar el programa?')) return
+    if (!others && !isCoordinator && !confirm('Eres la única persona que administra. Si lo dejas, alguien más tendrá que pedir un código para administrar. ¿Continuar?')) return
+    if (others && !confirm('¿Dejar de administrar el programa?')) return
     await update(profile.id, { role: 'integrante' })
   }
-  const toggleSelf = async () => {
+  const setDuration = async (n: number) => {
     if (!program) return
-    const { error } = await supabase.from('programs').update({ self_coordinator: !(program.self_coordinator ?? true) }).eq('id', program.id)
+    const { error } = await supabase.from('programs').update({ duration_years: n }).eq('id', program.id)
     if (error) toast(error.message); else load()
+  }
+  const setWants = async (v: boolean) => {
+    if (!profile) return
+    const { error } = await supabase.from('program_members').update({ wants_classes: v }).eq('program_id', id).eq('user_id', profile.id)
+    if (error) toast(error.message); else { toast(v ? 'Entrarás en el reparto de clases' : 'Ya no entrarás en el reparto de clases'); load() }
   }
   const toggleOpen = async () => {
     if (!program) return
@@ -129,23 +140,27 @@ export default function ProgramDetail() {
           <div className="row wrap">
             <button className="btn primary" onClick={() => setImporting(true)}><Icon name="upload" />Importar guardias o clases</button>
             <select className="select" style={{ width: 'auto' }} value={program.open ? '1' : '0'} onChange={toggleOpen} aria-label="Alta"><option value="1">Alta libre</option><option value="0">Alta con aprobación</option></select>
-            <select className="select" style={{ width: 'auto' }} value={program.self_coordinator ?? true ? '1' : '0'} onChange={toggleSelf} aria-label="Quién puede coordinar"><option value="1">Cualquiera puede designarse coordinador</option><option value="0">Solo coordinación nombra coordinadores</option></select>
-            {me?.role === 'admin' && <button className="btn quiet" onClick={stepDown}>Dejar de coordinar</button>}
+            <select className="select" style={{ width: 'auto' }} value={program.duration_years ?? 4} onChange={(e) => setDuration(Number(e.target.value))} aria-label="Duración">{[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>Egresan al terminar R{n}</option>)}</select>
+            {me?.role === 'admin' && <button className="btn quiet" onClick={stepDown}>Dejar de administrar</button>}
             {(program.created_by === profile?.id || isCoordinator) && <button className="btn quiet" aria-label="Eliminar programa" onClick={removeProgram}><Icon name="trash" /></button>}
           </div>
         )}
-        {!admin && me?.status === 'aceptado' && (program.self_coordinator ?? true) && (
-          <button className="btn primary" onClick={designateMe}><Icon name="user" />Designarme coordinador</button>
+        {!admin && me?.status === 'aceptado' && (
+          <button className="btn ghost" onClick={() => setAccess(true)}><Icon name="user" />Administrar</button>
         )}
       </div>
 
-      {coordinators.length > 0 && (
-        <p className="small coord-line">
-          {coordinators.map((m, i) => (
-            <span key={m.user_id}>{i > 0 ? '; ' : ''}<b>{person(m.user_id)?.full_name ?? 'Residente'}</b> coordina{m.designated_at ? (m.designated_by === m.user_id ? `, se designó el ${fmtDate(m.designated_at.slice(0, 10))}` : `, nombrado por ${person(m.designated_by ?? '')?.full_name.split(' ')[0] ?? 'coordinación'} el ${fmtDate(m.designated_at.slice(0, 10))}`) : program.created_by === m.user_id ? ', creó el programa' : ''}</span>
-          ))}
-        </p>
-      )}
+      <p className="small coord-line">
+        {coordinators.length ? <>Administran: {coordinators.map((m, i) => (
+          <span key={m.user_id}>{i > 0 ? ', ' : ''}<b>{person(m.user_id)?.full_name ?? 'Residente'}</b>{m.designated_at ? (m.designated_by === m.user_id ? ` (autorizado el ${fmtDate(m.designated_at.slice(0, 10))})` : ` (nombrado por coordinación el ${fmtDate(m.designated_at.slice(0, 10))})`) : ''}</span>
+        ))}</> : 'Este programa aún no tiene quien lo administre. Cualquier integrante puede pedir el código de autorización.'}
+      </p>
+
+      <div className="tabs">
+        {(['integrantes', 'clases', 'disponibilidad', ...(admin ? ['registro'] : [])] as Tab[]).map((t) => (
+          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setParams({ tab: t })}>{{ integrantes: 'Integrantes', clases: 'Clases', disponibilidad: 'Disponibilidad', registro: 'Registro' }[t]}</button>
+        ))}
+      </div>
 
       {admin && requests.length > 0 && (
         <section className="card" style={{ marginBottom: 20 }}>
@@ -159,9 +174,35 @@ export default function ProgramDetail() {
         </section>
       )}
 
-      <div className="split">
+      {tab === 'clases' && profile && (
+        <div className="rise">
+          {me?.status === 'aceptado' && (profile.residency_year === 3 || profile.residency_year === 4) && (
+            <div className="card notice-card" style={{ marginBottom: 20 }}>
+              <div style={{ flex: 1 }}>
+                <div className="strong">¿Quieres dar clases?</div>
+                <p className="small muted">Como R{profile.residency_year} es opcional. {me.wants_classes ? 'Hoy entras en el reparto.' : me.wants_classes === false ? 'Hoy no entras en el reparto.' : 'Aún no lo decides.'}</p>
+              </div>
+              <div className="row"><button className={`btn sm ${me.wants_classes ? 'primary' : 'ghost'}`} onClick={() => setWants(true)}>Sí</button><button className={`btn sm ${me.wants_classes === false ? 'primary' : 'ghost'}`} onClick={() => setWants(false)}>No</button></div>
+            </div>
+          )}
+          <ClassCalendar programId={program.id} admin={admin} me={profile.id} busy={busy}
+            people={accepted.filter((m) => !m.graduated_at).map((m) => ({ id: m.user_id, name: person(m.user_id)?.full_name ?? 'Residente', year: person(m.user_id)?.residency_year ?? null, wants: m.wants_classes ?? null }))} />
+        </div>
+      )}
+
+      {tab === 'disponibilidad' && profile && (
+        <div className="rise">
+          <Availability programId={program.id} admin={admin} me={profile.id} onChange={setBusy}
+            people={accepted.filter((m) => !m.graduated_at).map((m) => ({ id: m.user_id, name: person(m.user_id)?.full_name ?? 'Residente', year: person(m.user_id)?.residency_year ?? null }))} />
+        </div>
+      )}
+
+      {tab === 'registro' && admin && <ActivityLog activity={activity} name={(uid) => person(uid)?.full_name ?? 'Residente'} members={accepted.map((m) => m.user_id)} />}
+
+      {tab === 'integrantes' && (
+      <div className="split rise">
         <section>
-          <div className="section-head"><h2>Integrantes</h2><span className="tiny muted">Actividad de los últimos 30 días</span></div>
+          <div className="section-head"><h2>Integrantes</h2>{admin && <span className="tiny muted">Actividad de los últimos 30 días</span>}</div>
           <div className="list">
             {accepted.sort((a, b) => Number(online.has(b.user_id)) - Number(online.has(a.user_id)) || (stats.get(b.user_id)?.total ?? 0) - (stats.get(a.user_id)?.total ?? 0)).map((m) => {
               const p = person(m.user_id)
@@ -173,8 +214,8 @@ export default function ProgramDetail() {
                   <button className="row member" style={{ gap: 12, minWidth: 0 }} onClick={() => setSel(sel === m.user_id ? null : m.user_id)}>
                     <span className={`avatar presence${st.online ? ' on' : ''}`}>{initials(p?.full_name ?? '')}</span>
                     <span style={{ minWidth: 0, textAlign: 'left' }}>
-                      <span className="strong">{p?.full_name ?? 'Residente'}{m.role === 'admin' && <span className="chip brand" style={{ marginLeft: 8 }}>Coordinador</span>}</span>
-                      <span className="tiny muted">{[p?.residency_year ? `R${p.residency_year}` : '', specialtyName(p?.specialty_id), self ? 'Tú' : st.label].filter(Boolean).join(', ')}</span>
+                      <span className="strong">{p?.full_name ?? 'Residente'}{m.role === 'admin' && <span className="chip brand" style={{ marginLeft: 8 }}>Administra</span>}{m.graduated_at && <span className="chip" style={{ marginLeft: 8 }}>Egresado</span>}</span>
+                      <span className="tiny muted">{[p?.residency_year ? `R${p.residency_year}` : '', specialtyName(p?.specialty_id), (p?.residency_year === 3 || p?.residency_year === 4) && m.wants_classes ? 'da clases' : '', self ? 'Tú' : st.label].filter(Boolean).join(', ')}</span>
                     </span>
                   </button>
                   <div className="row" style={{ gap: 6 }}>
@@ -184,7 +225,7 @@ export default function ProgramDetail() {
                     {!self && <Link className="icon-btn sm" aria-label="Escribir" to={`/mensajes?con=${m.user_id}`}><Icon name="message" /></Link>}
                     {admin && !self && (
                       <>
-                        <button className="btn quiet sm" onClick={() => update(m.user_id, { role: m.role === 'admin' ? 'integrante' : 'admin' })}>{m.role === 'admin' ? 'Quitar coordinador' : 'Nombrar coordinador'}</button>
+                        {(m.role === 'admin' || isCoordinator) && <button className="btn quiet sm" onClick={() => update(m.user_id, { role: m.role === 'admin' ? 'integrante' : 'admin' })}>{m.role === 'admin' ? 'Quitar administración' : 'Nombrar administrador'}</button>}
                         <button className="icon-btn sm" aria-label="Quitar" onClick={() => remove(m.user_id)}><Icon name="x" /></button>
                       </>
                     )}
@@ -204,7 +245,7 @@ export default function ProgramDetail() {
                   {feed.map((a) => (
                     <li key={a.id}>
                       <span className="tiny muted">{new Date(a.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}</span>
-                      <span className="small"><b>{person(a.user_id)?.full_name.split(' ')[0]}</b> {a.detail}{a.n > 1 ? ` (${a.n})` : ''}</span>
+                      <span className="small"><b>{person(a.user_id)?.full_name.split(' ')[0]}</b> {a.kind === 'tiempo' ? `estudió ${a.n} minutos` : `${a.detail}${a.n > 1 ? ` (${a.n})` : ''}`}</span>
                     </li>
                   ))}
                 </ul>
@@ -223,7 +264,9 @@ export default function ProgramDetail() {
           </section>
         </aside>
       </div>
+      )}
 
+      {access && <AdminAccess programId={program.id} programName={program.name} onClose={() => setAccess(false)} onDone={load} />}
       {detail && <StudentActivity uid={detail} name={person(detail)?.full_name ?? 'Residente'} onClose={() => setDetail(null)} />}
 
       {importing && (
@@ -294,5 +337,48 @@ function StudentActivity({ uid, name, onClose }: { uid: string; name: string; on
         </div>
       )}
     </Modal>
+  )
+}
+
+/** Registro de acciones de los integrantes (90 días), con filtro por persona y tipo. */
+function ActivityLog({ activity, name, members }: { activity: Activity[]; name: (uid: string) => string; members: string[] }) {
+  const [who, setWho] = useState('')
+  const [kind, setKind] = useState<Activity['kind'] | ''>('')
+  const [n, setN] = useState(60)
+  const list = activity.filter((a) => (!who || a.user_id === who) && (!kind || a.kind === kind))
+  const kinds = [...new Set(activity.map((a) => a.kind))]
+  let lastDay = ''
+  return (
+    <section className="rise">
+      <div className="row wrap" style={{ marginBottom: 14 }}>
+        <select className="select" style={{ width: 'auto' }} value={who} onChange={(e) => { setWho(e.target.value); setN(60) }} aria-label="Persona">
+          <option value="">Todos los integrantes</option>
+          {members.map((u) => <option key={u} value={u}>{name(u)}</option>)}
+        </select>
+        <select className="select" style={{ width: 'auto' }} value={kind} onChange={(e) => { setKind(e.target.value as Activity['kind'] | ''); setN(60) }} aria-label="Tipo">
+          <option value="">Toda la actividad</option>
+          {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        </select>
+        <span className="spacer" />
+        <span className="small muted">{list.length} movimientos en 90 días</span>
+      </div>
+      {!list.length ? <p className="small muted">Sin movimientos.</p> : (
+        <ul className="feed log">
+          {list.slice(0, n).map((a) => {
+            const d0 = new Date(a.created_at).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })
+            const day = d0.charAt(0).toUpperCase() + d0.slice(1)
+            const head = day !== lastDay
+            lastDay = day
+            return (
+              <li key={a.id} className={head ? 'day-start' : ''}>
+                <span className="tiny muted">{head ? day : ''}</span>
+                <span className="small"><b>{name(a.user_id)}</b> {a.kind === 'tiempo' ? `estudió ${a.n} minutos` : `${a.detail}${a.n > 1 ? ` (${a.n})` : ''}`}<span className="tiny muted"> {KIND_LABEL[a.kind]}, {new Date(a.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</span></span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {list.length > n && <button className="btn quiet sm" style={{ marginTop: 10 }} onClick={() => setN(n + 100)}>Ver más</button>}
+    </section>
   )
 }

@@ -1350,3 +1350,18 @@ select.authorship { width: auto; padding: 4px 26px 4px 10px; font-size: 13px; }
 .create-btn { display: flex; align-items: center; gap: 10px; margin: 0 14px 14px; padding: 8px 12px 8px 8px; border: 1px solid var(--rail-hover); border-radius: 999px; background: transparent; color: var(--rail-hi); font: inherit; font-weight: 500; cursor: pointer; transition: background 0.35s var(--ease); }
 .create-btn:hover { background: var(--rail-hover); }
 .create-btn:hover .fab-dot, .tab-create:active .fab-dot { transform: scale(1.06); }
+
+/* Programas: avisos, disponibilidad, clases y registro */
+.notice-card { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-color: var(--accent-soft); }
+.chip.av-rotacion { background: var(--brand-soft); color: var(--brand-deep); }
+.chip.av-vacaciones { background: var(--accent-soft); color: var(--coral-deep); }
+.chip.av-disponible { background: var(--ok-soft); color: var(--ok); }
+.code-input { font-size: 1.4rem; letter-spacing: 0.35em; text-align: center; font-variant-numeric: tabular-nums; }
+.feed.log li { grid-template-columns: 150px 1fr; }
+.feed.log li.day-start { border-top: 1px solid var(--line-strong, var(--line)); }
+@media (max-width: 720px) {
+  .feed.log li { grid-template-columns: 1fr; gap: 2px; }
+  .feed.log li:not(.day-start) > span:first-child { display: none; }
+}
+.class-row { flex-wrap: wrap; row-gap: 8px; }
+.class-row > div:last-child { margin-left: auto; white-space: nowrap; }

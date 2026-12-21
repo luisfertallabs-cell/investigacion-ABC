@@ -23,7 +23,7 @@ where id = (select id from auth.users where email = 'correo@ejemplo.com');
 
 ## Inteligencia artificial con tu clave de Anthropic
 
-Todas las funciones de IA corren en cuatro Edge Functions de Supabase (`asesor`, `notas`, `guia`, `ia`). El workflow **Desplegar IA en Supabase** (`.github/workflows/supabase.yml`) toma la clave que guardas en GitHub, la pasa a Supabase como secret y despliega las cuatro funciones. La clave nunca llega al navegador.
+Todas las funciones de IA corren en Edge Functions de Supabase (`asesor`, `notas`, `guia`, `ia`), más `codigo` para autorizar administradores de programas. El workflow **Desplegar IA en Supabase** (`.github/workflows/supabase.yml`) toma la clave que guardas en GitHub, la pasa a Supabase como secret y despliega las cinco funciones. La clave nunca llega al navegador.
 
 1. En console.anthropic.com, API Keys, crear una clave (y cargar saldo en Billing).
 2. En supabase.com/dashboard/account/tokens, crear un Access token.
@@ -34,8 +34,10 @@ Todas las funciones de IA corren en cuatro Edge Functions de Supabase (`asesor`,
 | `ANTHROPIC_API_KEY` | La clave de Anthropic (empieza con `sk-ant-`) |
 | `SUPABASE_ACCESS_TOKEN` | El token de Supabase del paso 2 (empieza con `sbp_`) |
 | `SUPABASE_URL` y `SUPABASE_ANON_KEY` | Los mismos del sitio; de la URL se obtiene el proyecto |
+| `RESEND_API_KEY` | Clave de resend.com (API Keys), para mandar los códigos de administrador de programas |
+| `OWNER_EMAIL` | Tu correo: ahí llegan los códigos para que decidas a quién autorizas |
 
-4. En GitHub, Actions, **Desplegar IA en Supabase**, Run workflow. También corre solo cada vez que cambia `supabase/functions` en `main`. Al final comprueba que la clave es válida y que las cuatro funciones responden.
+4. En GitHub, Actions, **Desplegar IA en Supabase**, Run workflow. También corre solo cada vez que cambia `supabase/functions` en `main`. Al final comprueba que la clave es válida y que las cinco funciones responden.
 5. Para cambiar de clave, actualiza el secret y vuelve a correr el workflow.
 
 Opcional: en la pestaña Variables (no Secrets) se pueden fijar `ADVISOR_MODEL`, `NOTES_MODEL`, `GUIDE_MODEL`, `IA_MODEL` (por omisión `claude-opus-5-5`) y los límites diarios por usuario `ADVISOR_DAILY_LIMIT` (60), `NOTES_DAILY_LIMIT` (80), `GUIDE_DAILY_LIMIT` (20) e `IA_DAILY_LIMIT` (150), y `IA_TIMEOUT_SECONDS` (140: Supabase corta cada llamada a los 150 s en el plan Free; con un plan de pago, que permite 400 s, se puede subir a 380).

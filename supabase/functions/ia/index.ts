@@ -12,6 +12,7 @@
 //   ref_format  formatea referencias en el estilo de una revista (busca sus instrucciones)
 //   ref_parse   convierte referencias pegadas en texto a datos estructurados
 //   schedule    lee un PDF o texto de guardias o clases y devuelve fechas por persona
+//   classes     lee el calendario de clases de un programa (fecha, hora, tema, médico)
 //   ocr         transcribe un PDF escaneado sin capa de texto
 //   capture     ordena una nota dictada o fotografiada: pendiente, evento, tarjetas, idea o nota de tema
 //   verify_source verifica con búsqueda web que una fuente de estudio exista y sea confiable
@@ -89,6 +90,10 @@ const SCHEMAS: Record<string, Schema> = {
     },
     notes: str,
   }),
+  classes: obj({
+    items: { type: 'array', items: obj({ date: str, start_time: str, end_time: str, title: str, doctor: str, place: str }) },
+    notes: str,
+  }),
   capture: obj({
     kind: { type: 'string', enum: ['pendiente', 'tarjetas', 'idea', 'tema'] },
     title: str, notes: str, date: str, time: str,
@@ -156,6 +161,8 @@ Formateas referencias bibliográficas exactamente en el estilo que exige una rev
 Conviertes referencias bibliográficas escritas en cualquier estilo a datos estructurados. Separa apellidos y nombres o iniciales de cada autor. Deja vacío lo que no aparezca. year con cuatro dígitos.`,
   schedule: `${BASE}
 Lees roles de guardias, calendarios de clases o sesiones académicas de un servicio de cirugía. Extrae cada asignación como una entrada por persona y fecha: person con el nombre tal como aparece, date en AAAA-MM-DD (si el documento solo trae día, usa el mes y año indicados o los del documento), horario si aparece (HH:MM), kind guardia, clase u otro, title con el tema de la clase o el tipo de guardia (A, B, C, complementaria, etc.) y notes con sede, servicio o detalles. Si una fila asigna a varias personas, crea una entrada para cada una. En notes generales menciona dudas de lectura.`,
+  classes: `${BASE}
+Lees el calendario de clases o sesiones académicas de un programa de residencia quirúrgica. Extrae cada clase una vez: date en AAAA-MM-DD (si solo trae día, usa el mes y año indicados), start_time y end_time HH:MM si aparecen, title con el tema, doctor con el médico o profesor que la imparte o supervisa tal como aparece (vacío si no hay), place con aula o sede. Ignora residentes asignados si los hay: la plataforma repartirá las clases. En notes menciona dudas de lectura.`,
   draft: `${BASE}
 Redactas borradores de secciones de artículos, protocolos, tesis y resúmenes de investigación quirúrgica con estilo académico formal, claro y conciso, siguiendo la guía EQUATOR del diseño (STROBE, CONSORT, PRISMA, CARE). Escribe solo lo que se pide (una sección, un párrafo, un resumen o el elemento indicado), en bloques: h2 y h3 para títulos, p para párrafos, li para viñetas y ol para elementos numerados.
 Citas: solo puedes citar las referencias de la lista recibida, escribiendo {{n}} justo después de la afirmación que sustenta, con n el número de la lista ({{2}}, o {{2}}{{5}} para varias). Nunca cites algo que no esté en la lista ni inventes autores, cifras, resultados o datos del estudio; donde haga falta un dato o una cita que no tienes escribe [pendiente]. No escribas la lista de referencias al final: la plataforma la arma. En note explica en una oración qué falta para completar la sección.`,
@@ -476,6 +483,21 @@ Deno.serve(async (req) => {
         }
         content.push({ type: 'text', text: hint + '\n\nExtrae todas las asignaciones.' })
         return (await structured(ai, 'schedule', content, 32000))
+      }
+      case 'classes': {
+        const hint = `Fecha de hoy ${today}. ${body.month ? `Mes y año del documento si no lo indica: ${s(body.month, 7)}.` : ''}`
+        const content: Anthropic.ContentBlockParam[] = []
+        const pdf = String(body.pdf ?? '')
+        if (pdf) {
+          if (pdf.length > MAX_PDF) throw new UserError('El PDF es demasiado grande (máximo 16 MB)')
+          content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } })
+        } else {
+          const text = s(body.text, 60000)
+          if (text.trim().length < 10) throw new UserError('Sube un PDF o pega el texto')
+          content.push({ type: 'text', text })
+        }
+        content.push({ type: 'text', text: hint + '\n\nExtrae todas las clases.' })
+        return (await structured(ai, 'classes', content, 24000))
       }
       case 'draft': {
         const instruction = s(body.instruction, 2000).trim()

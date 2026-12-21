@@ -270,6 +270,7 @@ export interface Program {
   end_date: string | null
   open: boolean
   self_coordinator?: boolean
+  duration_years?: number
   created_by: string | null
   created_at: string
 }
@@ -282,6 +283,34 @@ export interface ProgramMember {
   joined_at: string
   designated_at?: string | null
   designated_by?: string | null
+  wants_classes?: boolean | null
+  graduated_at?: string | null
+}
+
+export interface ProgramAvailability {
+  id: string
+  program_id: string
+  user_id: string
+  kind: 'rotacion' | 'vacaciones' | 'disponible' | 'otro'
+  start_date: string
+  end_date: string
+  place: string
+  notes: string
+  created_at: string
+}
+
+export interface ProgramClass {
+  id: string
+  program_id: string
+  class_date: string
+  start_time: string | null
+  end_time: string | null
+  title: string
+  doctor: string
+  place: string
+  presenter_id: string | null
+  created_by: string | null
+  created_at: string
 }
 
 export interface DirectMessage {
@@ -296,7 +325,7 @@ export interface DirectMessage {
 export interface Activity {
   id: number
   user_id: string
-  kind: 'tarea' | 'registro' | 'envio' | 'estudio' | 'evaluacion' | 'mensaje'
+  kind: 'tarea' | 'registro' | 'envio' | 'estudio' | 'evaluacion' | 'mensaje' | 'tiempo'
   detail: string
   n: number
   project_id: string | null
