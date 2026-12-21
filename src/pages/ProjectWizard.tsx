@@ -14,6 +14,7 @@ import ProposalView from '../components/ProposalView'
 import { Feasibility, PhaseAssign, RoadmapPreview, StudyPicker, insertRoadmap } from '../components/project/Roadmap'
 import { Linkify } from '../components/TaskItem'
 import CaptureTools, { appendText } from '../components/capture/CaptureTools'
+import { firstStage } from '../lib/stages'
 
 const STEPS = ['Idea', 'Diseño', 'Meta', 'Equipo', 'Ruta']
 
@@ -123,7 +124,7 @@ export default function ProjectWizard() {
     const s = studyType(key)!
     const { data, error } = await supabase.from('projects').insert({
       title: title.trim(), summary: summary.trim(), design: s.design || null, specialty_id: Number(area) || null,
-      congress_id: goal === 'congreso' ? congressId || null : null, status: open ? 'abierto' : 'en_curso', phase: 'idea', color,
+      congress_id: goal === 'congreso' ? congressId || null : null, status: open ? 'abierto' : 'en_curso', phase: firstStage(key), color,
       study_type: key, start_date: start, target_date: end, question: proposal?.question?.slice(0, 1000) || null,
     }).select().single()
     if (error || !data) { setBusy(false); return toast(error?.message ?? 'No se pudo crear') }

@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { allCongresses, canManage } from '../lib/data'
-import { DESIGNS, PROJECT_PHASES, PROJECT_STATUS, defaultPlan } from '../lib/catalog'
+import { DESIGNS, PROJECT_STATUS, defaultPlan } from '../lib/catalog'
+import { firstStage, routeFor, stageForRoute } from '../lib/stages'
 import { addDays, daysUntil, fmtDate, isoDate, today } from '../lib/format'
 import type { Congress, Project, ProjectPhase, ProjectStatus } from '../lib/types'
 import { ColorPicker, Field, Segmented, useToast } from '../components/ui'
@@ -18,7 +19,7 @@ export default function ProjectEditor() {
   const [congresses, setCongresses] = useState<Congress[]>([])
   const [form, setForm] = useState({
     title: '', summary: '', design: '', specialty_id: '' as string, congress_id: '' as string,
-    target_n: '' as string, status: 'abierto' as ProjectStatus, phase: 'idea' as ProjectPhase,
+    target_n: '' as string, status: 'abierto' as ProjectStatus, phase: 'pregunta' as ProjectPhase, stall_weeks: '3' as string,
     color: null as string | null,
     study_type: '' as string, start_date: '' as string, target_date: '' as string, question: '', blocker: '', follow_up_weeks: '' as string,
   })
@@ -39,7 +40,7 @@ export default function ProjectEditor() {
         if (p && !canManage(p, profile?.id, isCoordinator, m as { status: string; author_order: number | null } | null)) { nav(`/proyectos/${id}`, { replace: true }); return }
         if (p) set({
           title: p.title, summary: p.summary, design: p.design ?? '', specialty_id: p.specialty_id ? String(p.specialty_id) : '',
-          congress_id: p.congress_id ?? '', target_n: p.target_n ? String(p.target_n) : '', status: p.status, phase: p.phase ?? 'idea', color: p.color,
+          congress_id: p.congress_id ?? '', target_n: p.target_n ? String(p.target_n) : '', status: p.status, phase: p.phase ?? firstStage(p.study_type), stall_weeks: p.stall_weeks ? String(p.stall_weeks) : '', color: p.color,
           study_type: p.study_type ?? '', start_date: p.start_date ?? '', target_date: p.target_date ?? '', question: p.question ?? '',
           blocker: p.blocker ?? '', follow_up_weeks: p.follow_up_weeks ? String(p.follow_up_weeks) : '',
         })
@@ -64,7 +65,8 @@ export default function ProjectEditor() {
       congress_id: form.congress_id || null,
       target_n: form.target_n ? Number(form.target_n) : null,
       status: form.status,
-      phase: form.phase,
+      phase: stageForRoute(form.phase, form.study_type || null),
+      stall_weeks: form.stall_weeks ? Number(form.stall_weeks) : null,
       color: form.color,
       study_type: form.study_type || null,
       start_date: form.start_date || null,
@@ -138,9 +140,15 @@ export default function ProjectEditor() {
           <Field label="Muestra meta" hint="Número de pacientes">
             <input className="input" type="number" min={1} value={form.target_n} onChange={(e) => set({ target_n: e.target.value })} />
           </Field>
-          <Field label="Fase">
-            <select className="select" value={form.phase} onChange={(e) => set({ phase: e.target.value as ProjectPhase })}>
-              {PROJECT_PHASES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+          <Field label="Etapa">
+            <select className="select" value={stageForRoute(form.phase, form.study_type || null)} onChange={(e) => set({ phase: e.target.value as ProjectPhase })}>
+              {routeFor({ study_type: form.study_type || null }).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Recordatorio amable" hint="Avisa al equipo si el proyecto no se mueve">
+            <select className="select" value={form.stall_weeks} onChange={(e) => set({ stall_weeks: e.target.value })}>
+              <option value="">Desactivado</option>
+              {[1, 2, 3, 4, 6, 8, 12].map((w) => <option key={w} value={w}>Tras {w} {w === 1 ? 'semana' : 'semanas'} sin movimiento</option>)}
             </select>
           </Field>
           <Field label="Pregunta de investigación" full>

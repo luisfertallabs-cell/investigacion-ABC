@@ -1,3 +1,4 @@
+import { stageLabel } from './stages'
 import type { AgendaCategory, EventKind, Gender, MemberStatus, ProjectPhase, ProjectStatus, VariableType } from './types'
 import { addDays, isoDate, today } from './format'
 
@@ -35,19 +36,8 @@ export const COLORS: { value: string; label: string }[] = [
   { value: '#55657A', label: 'Grafito' },
 ]
 
-export const PROJECT_PHASES: { value: ProjectPhase; label: string }[] = [
-  { value: 'idea', label: 'Idea' },
-  { value: 'protocolo', label: 'Protocolo' },
-  { value: 'comite', label: 'Comité de ética' },
-  { value: 'recoleccion', label: 'Recolección' },
-  { value: 'analisis', label: 'Análisis' },
-  { value: 'redaccion', label: 'Redacción' },
-  { value: 'envio', label: 'Envío' },
-  { value: 'revision', label: 'Revisión por pares' },
-  { value: 'publicado', label: 'Publicado' },
-]
-
-export const phaseLabel = (p: ProjectPhase | null | undefined) => PROJECT_PHASES.find((x) => x.value === p)?.label ?? ''
+/** Nombre de la etapa (ver src/lib/stages.ts). */
+export const phaseLabel = (p: ProjectPhase | null | undefined) => stageLabel(p)
 
 // Sugerencias; el coordinador puede escribir cualquier rol.
 export const MEMBER_ROLES = [

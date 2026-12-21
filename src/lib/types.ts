@@ -2,7 +2,7 @@ export type Role = 'residente' | 'coordinador'
 export type Gender = 'femenino' | 'masculino' | 'no_binario' | 'prefiero_no_decir'
 export type ProjectStatus = 'abierto' | 'en_curso' | 'cerrado'
 export type MemberStatus = 'invitado' | 'solicitado' | 'aceptado' | 'rechazado'
-export type ProjectPhase = 'idea' | 'protocolo' | 'comite' | 'recoleccion' | 'analisis' | 'redaccion' | 'envio' | 'revision' | 'publicado'
+export type ProjectPhase = 'pregunta' | 'literatura' | 'diseno' | 'protocolo' | 'comite' | 'recoleccion' | 'analisis' | 'redaccion' | 'envio' | 'publicado' | 'caso' | 'consentimiento'
 export type AgendaCategory = 'investigacion' | 'clase' | 'evolucion' | 'dia' | 'guardia'
 export type EventKind = 'clase' | 'sesion' | 'guardia' | 'examen' | 'investigacion' | 'reunion' | 'otro'
 export type VariableType = 'texto' | 'numero' | 'entero' | 'fecha' | 'si_no' | 'opcion' | 'multiple'
@@ -60,6 +60,8 @@ export interface Project {
   target_date?: string | null
   blocker?: string | null
   follow_up_weeks?: number | null
+  stall_weeks?: number | null
+  last_activity_at?: string
   question?: string | null
   ref_style?: string | null
   created_by: string | null

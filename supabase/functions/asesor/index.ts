@@ -68,8 +68,9 @@ const STUDY: Record<string, string> = {
 }
 
 const PHASES: Record<string, string> = {
-  idea: 'Idea', protocolo: 'Protocolo', comite: 'Comité de ética', recoleccion: 'Recolección de datos',
-  analisis: 'Análisis', redaccion: 'Redacción', envio: 'Envío', revision: 'Revisión por pares', publicado: 'Publicado',
+  pregunta: 'Pregunta', literatura: 'Revisión de literatura', diseno: 'Diseño', protocolo: 'Protocolo',
+  comite: 'Comité de ética e investigación', recoleccion: 'Recolección de datos', analisis: 'Análisis', redaccion: 'Redacción',
+  envio: 'Envío', publicado: 'Publicado o presentado', caso: 'Caso (reporte de caso)', consentimiento: 'Consentimiento (reporte de caso)',
 }
 
 async function projectContext(db: SupabaseClient, projectId: string) {
@@ -98,7 +99,7 @@ async function projectContext(db: SupabaseClient, projectId: string) {
   return [
     `Contexto del proyecto (fecha de hoy ${today}):`,
     `Título: ${p.title}`,
-    `Estado: ${p.status}. Fase: ${PHASES[p.phase] ?? p.phase}. Diseño: ${p.design ?? 'sin definir'}. Ruta: ${STUDY[p.study_type] ?? 'sin ruta guiada'}.`,
+    `Estado: ${p.status}. Etapa: ${PHASES[p.phase] ?? p.phase}. Diseño: ${p.design ?? 'sin definir'}. Ruta: ${STUDY[p.study_type] ?? 'sin ruta guiada'}.`,
     p.start_date || p.target_date ? `Inicio ${p.start_date ?? 'sin definir'}, meta de envío ${p.target_date ?? 'sin definir'}.` : '',
     p.question ? `Pregunta de investigación: ${p.question}` : '',
     p.blocker ? `Bloqueo actual: ${p.blocker}` : '',
@@ -156,7 +157,7 @@ async function userContext(db: SupabaseClient, uid: string) {
   const pt = new Map(((projects ?? []) as { id: string; title: string }[]).map((p) => [p.id, p.title]))
   return [
     `Contexto del usuario (hoy ${today}): ${me?.full_name ?? ''}${me?.residency_year ? `, R${me.residency_year}` : ''}.`,
-    (projects ?? []).length ? `Proyectos: ${(projects as Json[]).map((p) => `${p.title} (fase ${PHASES[String(p.phase)] ?? p.phase}${p.target_date ? `, meta ${p.target_date}` : ''}${p.blocker ? `, bloqueado: ${p.blocker}` : ''})`).join('; ')}` : 'Sin proyectos.',
+    (projects ?? []).length ? `Proyectos: ${(projects as Json[]).map((p) => `${p.title} (etapa ${PHASES[String(p.phase)] ?? p.phase}${p.target_date ? `, meta ${p.target_date}` : ''}${p.blocker ? `, bloqueado: ${p.blocker}` : ''})`).join('; ')}` : 'Sin proyectos.',
     (tasks ?? []).length ? `Sus tareas de proyecto pendientes (14 días): ${(tasks as Json[]).map((t) => `${t.title} (${t.due_date}, ${pt.get(String(t.project_id)) ?? ''})`).join('; ')}` : '',
     (agenda ?? []).length ? `Agenda pendiente (14 días): ${(agenda as Json[]).map((a) => `${a.title} [${a.category}] ${a.due_date ?? 'sin fecha'}${a.due_time ? ' ' + String(a.due_time).slice(0, 5) : ''}`).join('; ')}` : '',
     (plans ?? []).length ? `Planes de estudio: ${(plans ?? []).map((p) => p.title).join('; ')}` : 'Sin plan de estudio.',
