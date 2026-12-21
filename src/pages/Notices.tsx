@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon'
 
 const KIND_ICON: Record<string, string> = {
   invitacion: 'mail', solicitud: 'users', integrante: 'users', autoria: 'user', pendiente: 'tasks', asignado: 'tasks',
-  hecho: 'check', fase: 'pulse', envio: 'send', chat: 'chat', documento: 'doc', coordinacion: 'star', programa: 'users', logro: 'star', convocatoria: 'calendar', idea: 'bulb', pausa: 'compass',
+  hecho: 'check', fase: 'pulse', envio: 'send', chat: 'chat', documento: 'doc', coordinacion: 'star', programa: 'users', logro: 'star', lectura: 'book', convocatoria: 'calendar', idea: 'bulb', pausa: 'compass',
 }
 
 /** Avisos agrupados por proyecto o programa, con lo no leído primero. */

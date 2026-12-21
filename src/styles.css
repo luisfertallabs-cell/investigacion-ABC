@@ -41,6 +41,7 @@
   --ok: #2f6b4a;
   --ok-soft: #e3eee4;
   --ok-line: #9cc3a9;
+  --pdf-paper: #ffffff;
   --late-line: #ddb0ad;
   --radius: 18px;
   --radius-sm: 12px;
@@ -1527,3 +1528,45 @@ select.authorship { width: auto; padding: 4px 26px 4px 10px; font-size: 13px; }
 .panel-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 10px; }
 .soon-text { color: var(--soon); }
 @media (max-width: 640px) { .panel-side { align-items: flex-start; flex-direction: row; } }
+
+/* Lectura guiada --------------------------------------------------------------- */
+.reading-card { display: grid; gap: 8px; color: inherit; text-decoration: none; transition: border-color 0.35s var(--ease); }
+.reading-card:hover { border-color: var(--line-2); }
+.reading-card-title { font-family: 'EB Garamond', Georgia, serif; font-size: 19px; line-height: 1.3; color: var(--ink); }
+.reading-title { font-size: 30px; line-height: 1.2; }
+.reading-note { margin-bottom: 16px; }
+.reading-progress { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; margin-bottom: 18px; }
+.reading-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+.reading-doc { min-width: 0; }
+.reading-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 4px 18px 18px; }
+.tabs.compact { margin-bottom: 16px; }
+.tabs.compact button { padding: 12px 10px; font-size: 13.5px; }
+.pdf-box { height: calc(100vh - 140px); overflow-y: auto; background: var(--bg-2); border: 1px solid var(--line); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.pdf-page { flex: none; width: 100%; background: var(--pdf-paper); border-radius: 4px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); overflow: hidden; }
+.pdf-page canvas { display: block; }
+.pdf-empty { display: flex; align-items: center; justify-content: center; min-height: 240px; color: var(--muted); text-align: center; }
+.journey-step { padding: 14px; border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 10px; }
+.journey-step.on { border-color: var(--brand); }
+.journey textarea, .doubt-box textarea { width: 100%; }
+.guide-box { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--brand-softer, var(--bg)); border-left: 3px solid var(--brand); line-height: 1.5; animation: rise 0.45s var(--ease) both; }
+.page-link { border: none; background: var(--accent-soft); color: var(--coral-deep); border-radius: 8px; padding: 1px 7px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.doubts { display: grid; gap: 14px; }
+.doubt { display: grid; gap: 6px; }
+.doubt-q { justify-self: end; max-width: 90%; background: var(--brand); color: var(--on-brand); padding: 8px 12px; border-radius: 14px 14px 4px 14px; }
+.doubt-q .muted { color: inherit; opacity: 0.75; }
+.doubt-a { background: var(--bg); padding: 10px 12px; border-radius: 14px 14px 14px 4px; line-height: 1.5; }
+.doubt-box { position: sticky; bottom: -18px; background: var(--surface); padding: 10px 0 0; display: grid; gap: 8px; }
+.doubt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.group-row { border-bottom: 1px solid var(--line); padding: 4px 0; }
+.group-head { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; border: none; background: none; padding: 6px 0; font: inherit; color: var(--ink); cursor: pointer; text-align: left; }
+.group-head:disabled { cursor: default; }
+.hit { display: block; width: 100%; border: none; background: none; text-align: left; padding: 6px 0; font: inherit; cursor: pointer; color: var(--ink); }
+.prep { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.prep-item { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 980px) {
+  .reading-layout { grid-template-columns: 1fr; }
+  .reading-side { position: static; max-height: none; }
+  .pdf-box { height: 70vh; padding: 8px; }
+  .reading-progress { grid-template-columns: 1fr; gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .guide-box { animation: none; } }

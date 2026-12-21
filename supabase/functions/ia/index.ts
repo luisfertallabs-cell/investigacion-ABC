@@ -16,6 +16,8 @@
 //   ocr         transcribe un PDF escaneado sin capa de texto
 //   capture     ordena una nota dictada o fotografiada: pendiente, evento, tarjetas, idea o nota de tema
 //   verify_source verifica con búsqueda web que una fuente de estudio exista y sea confiable
+//   reading_prepare prepara una lectura guiada: preguntas de comprensión, lectura crítica y aplicación
+//   reading_ask   responde una duda de una lectura citando la página y la sección
 //
 // Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
 //
@@ -101,6 +103,14 @@ const SCHEMAS: Record<string, Schema> = {
     topic_id: str,
     cards: { type: 'array', items: obj({ front: str, back: str }) },
   }),
+  reading_prepare: obj({
+    design: str,
+    checklist: str,
+    questions: { type: 'array', items: obj({ stem: str, options: strs, answer_index: { type: 'integer' }, explanation: str, page: { type: 'integer' } }) },
+    appraisal: { type: 'array', items: obj({ title: str, prompt: str, guide: str, page: { type: 'integer' } }) },
+    application: { type: 'array', items: obj({ prompt: str, guide: str }) },
+  }),
+  reading_ask: obj({ answer: str, pages: { type: 'array', items: { type: 'integer' } } }),
   ocr: obj({ pages: { type: 'array', items: obj({ page: { type: 'integer' }, text: str }) } }),
   draft: obj({
     blocks: { type: 'array', items: obj({ type: { type: 'string', enum: ['h2', 'h3', 'p', 'li', 'ol'] }, text: str }) },
@@ -173,6 +183,22 @@ tarjetas: conceptos para memorizar o una pregunta y respuesta; crea de 1 a 15 ta
 idea: una idea de investigación; title como posible título y notes con la descripción.
 tema: apuntes de estudio que no son tarjetas; topic_id del tema más afín de la lista (vacío si ninguno), title breve y notes con el texto ordenado en markdown.
 Deja vacíos los campos que no apliquen y cards vacío si kind no es tarjetas.`,
+  reading_prepare: `${BASE}
+Preparas una lectura guiada semanal de un artículo para residentes de cirugía. Recibes el texto del artículo con marcas [p. N] de página. Trabaja solo con lo que dice el texto; nunca inventes datos, cifras ni resultados.
+1. design: el diseño del estudio en pocas palabras (por ejemplo "Ensayo clínico aleatorizado", "Cohorte retrospectiva", "Revisión sistemática con metaanálisis", "Reporte de caso").
+2. checklist: la guía de lectura crítica que corresponde al diseño (CASP, JAMA Users' Guides, RoB 2, Newcastle Ottawa, AMSTAR 2, CARE o la que aplique), con su nombre.
+3. questions: de 6 a 8 preguntas de comprensión de opción múltiple (4 opciones, una correcta) sobre lo que el artículo dice: pregunta de investigación, población, intervención y comparación, desenlaces, métodos, resultados principales y conclusiones de los autores. Que se respondan leyendo el artículo, no de memoria. explanation breve que diga dónde está la respuesta; page es la página donde se encuentra.
+4. appraisal: de 5 a 8 pasos de lectura crítica según la guía elegida, en orden (validez interna, sesgos, resultados y su precisión, aplicabilidad). prompt es la pregunta que el residente responde con sus palabras; guide es lo que un buen lector debería notar en ESTE artículo, con la página entre paréntesis; page es la página relevante.
+5. application: 2 o 3 preguntas de aplicación clínica para la práctica quirúrgica en un hospital privado de México (¿cambia lo que haríamos?, ¿a qué pacientes aplica?, ¿qué haría falta?). guide con los puntos a considerar.
+Escribe en español de México, claro y sin relleno.`,
+  reading_ask: `${BASE}
+Eres la tutora de lectura de un residente de cirugía que está leyendo un artículo asignado. Recibes el texto con marcas [p. N] de página, la página que está viendo, si ya marcó la lectura como leída y la conversación previa.
+1. Responde la duda concreta con base en el artículo, citando entre paréntesis la página y, si se identifica, la sección: (p. 4, Métodos). Pon en pages las páginas que citaste.
+2. Si la duda es de un concepto general (un estadístico, un término), explícalo breve y relaciónalo con dónde aparece en el artículo.
+3. Si todavía no marcó la lectura como leída y pide un resumen del artículo completo o sus conclusiones, no lo hagas: invítalo con amabilidad a leerlo primero y ofrece ayuda con la sección que le cueste.
+4. No resuelvas por él las preguntas de comprensión ni la lectura crítica: oriéntalo a la página donde encontrarlo.
+5. Si algo no está en el artículo, dilo. Nunca inventes cifras.
+Tono cálido y motivador, sin competencia. Respuesta corta (máximo 180 palabras), en markdown simple.`,
   ocr: `${BASE}
 Transcribe fielmente el texto de cada página del documento o de cada imagen (una página por imagen, en orden), conservando títulos, listas y tablas en texto plano. No resumas ni corrijas. Si una imagen muestra datos de un paciente (nombre, expediente), omítelos.`,
 }
@@ -555,6 +581,35 @@ Deno.serve(async (req) => {
         const { error } = await db.from('study_sources').update({ verify_status: status, verify_note: s(r.note, 2000), verify_meta: meta, verified_at: new Date().toISOString() }).eq('id', id)
         if (error) throw new UserError(/verify_/.test(error.message) ? 'Falta aplicar la migración de fuentes verificadas en Supabase' : error.message)
         return { status, note: s(r.note, 2000), meta }
+      }
+      case 'reading_prepare':
+      case 'reading_ask': {
+        const rid = s(body.reading_id, 40)
+        const { data: rd } = await db.from('readings').select('id, title, authors, journal, year, design').eq('id', rid).maybeSingle()
+        if (!rd) throw new UserError('Lectura no encontrada')
+        const { data: pgs } = await db.from('reading_pages').select('page, content').eq('reading_id', rid).order('page').limit(400)
+        const text = (pgs ?? []).map((p) => `[p. ${p.page}]\n${p.content}`).join('\n\n').slice(0, 150000)
+        const head = `Artículo: ${rd.title}${rd.authors ? `. ${s(rd.authors, 400)}` : ''}${rd.journal ? `. ${rd.journal}` : ''}${rd.year ? ` ${rd.year}` : ''}`
+        if (action === 'reading_prepare') {
+          if (text.length < 500) throw new UserError('Sube el PDF del artículo para preparar las preguntas')
+          return await structured(ai, 'reading_prepare', `${head}\n\nTexto:\n${text}`, 24000)
+        }
+        const question = s(body.question, 2000).trim()
+        if (question.length < 2) throw new UserError('Escribe tu duda')
+        const page = clampInt(body.page, 1, 2000, 1)
+        const history = (Array.isArray(body.history) ? body.history : []).slice(-6) as Json[]
+        const prompt = [
+          head, rd.design ? `Diseño: ${rd.design}` : '',
+          `Está viendo la página ${page}. ${body.read ? 'Ya marcó la lectura como leída.' : 'Todavía no marca la lectura como leída.'}`,
+          history.length ? 'Conversación previa:\n' + history.map((h) => `Residente: ${s(h.question, 1000)}\nTutora: ${s(h.answer, 1500)}`).join('\n') : '',
+          text ? `Texto del artículo:\n${text}` : 'No hay texto del artículo disponible: responde solo conceptos generales y dilo.',
+          `Duda: ${question}`,
+        ].filter(Boolean).join('\n\n')
+        const out = await structured(ai, 'reading_ask', prompt, 4000, 'low')
+        const pages = (Array.isArray(out.pages) ? out.pages : []).map((n) => clampInt(n, 1, 2000, 1)).slice(0, 10)
+        const answer = s(out.answer, 20000)
+        const { data: saved } = await db.from('reading_doubts').insert({ reading_id: rid, page, question, answer, pages }).select('id, created_at').maybeSingle()
+        return { answer, pages, id: saved?.id ?? null, created_at: saved?.created_at ?? null }
       }
       case 'ocr': {
         const pdf = String(body.pdf ?? '')

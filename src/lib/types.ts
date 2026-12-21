@@ -58,6 +58,48 @@ export interface ResearchCall {
   created_at: string
 }
 
+export interface ReadingQuestion { stem: string; options: string[]; answer_index: number; explanation: string; page: number }
+export interface ReadingStep { title: string; prompt: string; guide: string; page: number }
+export interface ReadingApplication { prompt: string; guide: string }
+export interface Reading {
+  id: string
+  program_id: string
+  title: string
+  authors: string
+  journal: string
+  year: number | null
+  doi: string | null
+  pmid: string | null
+  url: string | null
+  pdf_path: string | null
+  pages: number | null
+  design: string
+  note: string
+  due_date: string
+  status: 'borrador' | 'publicada'
+  questions: ReadingQuestion[]
+  appraisal: ReadingStep[]
+  application: ReadingApplication[]
+  published_at: string | null
+  created_by: string | null
+  created_at: string
+}
+export interface ReadingProgress {
+  reading_id: string
+  user_id: string
+  max_page: number
+  pct: number
+  started_at: string
+  read_at: string | null
+  answers: Record<string, number>
+  appraisal: Record<string, string>
+  application: Record<string, string>
+  key_points: string[]
+  completed_at: string | null
+  updated_at: string
+}
+export interface ReadingDoubt { id: string; reading_id: string; page: number | null; question: string; answer: string; pages: number[]; created_at: string }
+
 export interface ResearchTemplate {
   id: string
   program_id: string | null
