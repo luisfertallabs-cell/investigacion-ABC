@@ -11,6 +11,7 @@ import type { StudyPlan, StudyTopic } from '../../lib/types'
 import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import MotivationPanel from '../../components/study/Motivation'
+import QuickStudy from '../../components/study/QuickStudy'
 import { RequestPlanModal, SharesPanel } from '../../components/study/PlanShare'
 
 export default function StudyHome() {
@@ -68,6 +69,7 @@ export default function StudyHome() {
         </div>
       </div>
 
+      <QuickStudy />
       <MotivationPanel />
 
       <div className="grid three stagger">

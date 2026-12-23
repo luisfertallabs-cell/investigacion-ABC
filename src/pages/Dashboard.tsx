@@ -9,6 +9,7 @@ import { monthKey } from '../lib/study'
 import { DateBox, Deadline, Empty, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import MotivationPanel from '../components/study/Motivation'
+import QuickStudy from '../components/study/QuickStudy'
 import { studyItems, type StudyItem } from '../lib/studySchedule'
 import { computeFollowUp, type FollowItem } from '../lib/followup'
 import { loadFollowData } from '../lib/followupData'
@@ -139,7 +140,8 @@ export default function Dashboard() {
             )}
           </div>
 
-          <div style={{ marginTop: 22 }}><MotivationPanel /></div>
+          <div style={{ marginTop: 22 }}><QuickStudy compact /></div>
+          <div><MotivationPanel /></div>
 
           {invites.length > 0 && (
             <section className="section">

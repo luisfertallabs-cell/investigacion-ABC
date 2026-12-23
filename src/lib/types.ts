@@ -24,6 +24,8 @@ export interface Profile {
   follow_frequency?: 'semanal' | 'diario'
   /** Meta diaria de estudio en minutos (migración 13). */
   daily_goal_minutes?: number
+  new_cards_per_day?: number
+  drive_folder_id?: string | null
   created_at: string
 }
 
@@ -516,6 +518,8 @@ export interface StudySource {
   verify_note?: string
   verify_meta?: { work?: string; authors?: string[]; year?: string; publisher?: string; edition?: string; identifier?: string; url?: string; relevance?: string }
   verified_at?: string | null
+  drive_file_id?: string | null
+  drive_url?: string | null
   created_at: string
 }
 
@@ -534,6 +538,12 @@ export interface Flashcard {
   due: string
   suspended: boolean
   created_at: string
+  level: number
+  diagram: string
+  source_id: string | null
+  stability: number | null
+  memory_difficulty: number | null
+  last_review: string | null
 }
 
 export interface QuizQuestion {
@@ -547,6 +557,8 @@ export interface QuizQuestion {
   rubric: string
   /** Fuente que sustenta la respuesta (título y página, o guía y año). */
   citation?: string
+  /** Diagrama en sintaxis Mermaid que acompaña la explicación (vacío si no ayuda). */
+  diagram?: string
 }
 
 export interface Quiz {

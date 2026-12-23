@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Diagram } from '../../components/study/Diagram'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
@@ -123,6 +124,7 @@ export default function QuizView() {
                 <div className="feedback">
                   {q.type === 'open' && <div className="tiny strong">{Math.round(fb.score * 100)} de 100</div>}
                   {fb.feedback && <p className="small">{fb.feedback}</p>}
+                  {q.diagram && <Diagram code={q.diagram} />}
                   {(fb.citation || q.citation) && <p className="tiny cite"><span className="strong">Fuente:</span> {fb.citation || q.citation}</p>}
                   {q.type === 'open' && q.model_answer && <details className="small"><summary>Respuesta modelo</summary><p>{q.model_answer}</p></details>}
                 </div>

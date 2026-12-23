@@ -1,4 +1,6 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, type ReactNode } from 'react'
+
+const Diagram = lazy(() => import('./study/Diagram').then((m) => ({ default: m.Diagram })))
 
 // Markdown mínimo y seguro (sin HTML): encabezados, párrafos, listas, tablas,
 // código, negritas, cursivas, código en línea y enlaces http(s).
@@ -31,11 +33,13 @@ export function Markdown({ text }: { text: string }) {
     if (!line.trim()) { i++; continue }
 
     if (line.startsWith('```')) {
+      const lang = line.slice(3).trim().toLowerCase()
       const body: string[] = []
       i++
       while (i < lines.length && !lines[i].startsWith('```')) body.push(lines[i++])
       i++
-      blocks.push(<pre key={i}><code>{body.join('\n')}</code></pre>)
+      if (lang === 'mermaid') blocks.push(<Suspense key={i} fallback={null}><Diagram code={body.join('\n')} /></Suspense>)
+      else blocks.push(<pre key={i}><code>{body.join('\n')}</code></pre>)
       continue
     }
 

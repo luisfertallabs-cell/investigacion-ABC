@@ -10,6 +10,19 @@ export interface Extracted { pages: ExtractedPage[]; chars: number; pageCount: n
 export const ACCEPT = '.pdf,.docx,.pptx,.txt,.md,.csv,.html,.htm,.jpg,.jpeg,.png,.webp,image/*'
 export const ACCEPT_LABEL = 'PDF (también escaneado), Word, PowerPoint, texto, HTML o fotos'
 
+/**
+ * Limpia el texto extraído: los PDF suelen traer caracteres nulos, de control o sustitutos
+ * sueltos que Postgres rechaza ("unsupported Unicode escape sequence") y que rompían la
+ * subida de fuentes y la creación de tarjetas.
+ */
+export function cleanText(t: string) {
+  return t
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFE\uFFFF]/g, ' ')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+    .replace(/\u00AD/g, '')
+    .replace(/(\w)-\n(\w)/g, '$1$2')
+}
+
 export const isImage = (file: File) => /^image\//.test(file.type) || /\.(jpe?g|png|webp|gif|heic)$/i.test(file.name)
 
 export async function extractFile(file: File, onProgress?: (done: number, total: number) => void): Promise<Extracted> {
@@ -78,7 +91,7 @@ async function extractPdf(file: File, onProgress?: (done: number, total: number)
       if (typeof item.str !== 'string') continue
       text += item.str + (item.hasEOL ? '\n' : ' ')
     }
-    text = text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+    text = cleanText(text).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
     chars += text.length
     pages.push({ page: i, text })
     page.cleanup()
@@ -131,7 +144,7 @@ export async function pdfPagesAsImages(
 export function chunk(pages: ExtractedPage[], size = 1500) {
   const out: { page: number | null; content: string }[] = []
   for (const p of pages) {
-    const paras = p.text.split(/\n\s*\n|(?<=\.)\s+(?=[A-ZÁÉÍÓÚÑ])/)
+    const paras = cleanText(p.text).split(/\n\s*\n|(?<=\.)\s+(?=[A-ZÁÉÍÓÚÑ])/)
     let buf = ''
     for (const para of paras) {
       if ((buf + ' ' + para).length > size && buf) {
@@ -144,7 +157,7 @@ export function chunk(pages: ExtractedPage[], size = 1500) {
     }
     if (buf.trim()) out.push({ page: p.page, content: buf.trim() })
   }
-  return out.filter((c) => c.content.length > 20).map((c) => ({ ...c, content: c.content.slice(0, 7900) }))
+  return out.map((c) => ({ ...c, content: cleanText(c.content.slice(0, 7900)) })).filter((c) => c.content.length > 20)
 }
 
 /** ¿Parece escaneado (casi sin texto)? */
