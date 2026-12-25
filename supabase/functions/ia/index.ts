@@ -69,7 +69,7 @@ const SCHEMAS: Record<string, Schema> = {
   plan_detail: obj({
     topics: { type: 'array', items: obj({ title: str, summary: str, subtopics: { type: 'array', items: obj({ title: str, summary: str }) } }) },
   }),
-  cards: obj({ cards: { type: 'array', items: obj({ front: str, back: str, source: str }) } }),
+  cards: obj({ cards: { type: 'array', items: obj({ front: str, back: str, source: str, level: { type: 'integer', enum: [1, 2, 3, 4] }, diagram: str }) } }),
   quiz: obj({
     title: str,
     questions: {
@@ -77,7 +77,7 @@ const SCHEMAS: Record<string, Schema> = {
       items: obj({
         type: { type: 'string', enum: ['mcq', 'open'] },
         topic: str, stem: str, options: strs, answer_index: { type: 'integer' },
-        explanation: str, model_answer: str, rubric: str, citation: str,
+        explanation: str, model_answer: str, rubric: str, citation: str, diagram: str,
       }),
     },
   }),
@@ -164,6 +164,8 @@ const DELIVER: Record<string, Schema> = {
 
 const BASE = `Eres el asistente académico de la plataforma SARA (Sistema de Aprendizaje para Residentes del ABC) para residentes de cirugía del Centro Médico ABC en la Ciudad de México. Escribes en español de México, con precisión de especialista y sin relleno. No uses guiones largos ni cortos como separadores; usa listas numeradas en lugar de viñetas. Nunca inventes datos, autores, títulos, DOI ni cifras: si algo no está en las fuentes ni puedes verificarlo, dilo o déjalo vacío. Nunca incluyas nombres ni expedientes de pacientes.`
 
+const DIAGRAM_RULES = `En diagram escribe un diagrama en sintaxis Mermaid solo cuando ayude a entender y recordar (algoritmos de manejo, clasificaciones, fisiopatología, relaciones anatómicas, diagnóstico diferencial); si no ayuda, déjalo vacío. Reglas del diagrama: empieza con "flowchart TD" o "flowchart LR"; máximo 12 nodos; cada nodo con id corto y texto entre comillas, por ejemplo A["Colecistitis grado II"] --> B["Colecistectomía temprana"]; textos de 2 a 8 palabras en español; flechas con etiqueta solo si aclaran (A -->|"Sí"| B); sin estilos, colores, clases, click, enlaces, HTML ni comentarios; nada de puntos y coma ni comillas dentro de los textos. Debe ser fiel a la respuesta y a la fuente.`
+
 const SYSTEM: Record<string, string> = {
   verify_source: `${BASE}
 Verificas fuentes de estudio que un residente sube a su plan (libros, capítulos, guías de práctica clínica, artículos, apuntes o presentaciones). Con el título del archivo y los primeros fragmentos de su texto:
@@ -178,12 +180,15 @@ Conviertes un programa académico anual (temario de residencia o curso) en un pl
 Recibes un programa académico y una lista de temas ya asignados a meses. Para cada tema de la lista, en el mismo orden y con el mismo título, escribe un resumen de una o dos líneas con lo que se espera dominar y de 2 a 8 subtemas concretos, cada uno con un resumen de una línea. Básate en el programa.`,
   guide: `${BASE}
 Escribes guías de estudio para residentes de cirugía. Busca en la web las guías internacionales y artículos más recientes y relevantes del tema (WSES, SAGES, ERAS, ASCRS, EAES, Tokio, NCCN, ACS, ESMO, AGA y similares; revisiones en revistas quirúrgicas indexadas) y úsalos junto con los fragmentos de las fuentes del usuario.
-La guía en markdown lleva: objetivos de aprendizaje, conceptos clave por subtema, algoritmo de manejo (lista numerada), perlas y errores frecuentes, puntos que suelen preguntarse en el examen, y qué cambió en las guías recientes. Cita en el texto con [n] que corresponda al orden de refs. Usa tablas cuando comparen opciones. Al final entrega todo con la herramienta entregar.`,
+La guía en markdown lleva: objetivos de aprendizaje, conceptos clave por subtema, algoritmo de manejo (lista numerada), perlas y errores frecuentes, puntos que suelen preguntarse en el examen, y qué cambió en las guías recientes. Cita en el texto con [n] que corresponda al orden de refs. Usa tablas cuando comparen opciones. Incluye uno o dos diagramas en bloques de código \`\`\`mermaid (por ejemplo el algoritmo de manejo o una clasificación) que sigan estas reglas: empiezan con "flowchart TD" o "flowchart LR"; máximo 14 nodos con id corto y texto entre comillas de 2 a 8 palabras; sin estilos, click, enlaces ni HTML. Al final entrega todo con la herramienta entregar.`,
   cards: `${BASE}
-Creas tarjetas de memoria tipo Anki para repetición espaciada: una idea por tarjeta, pregunta precisa al frente y respuesta breve y completa atrás (máximo tres líneas, puede incluir cifras, criterios o clasificaciones). Prioriza lo que más se pregunta y lo que cambia decisiones clínicas. Evita preguntas de sí o no y tarjetas triviales. En source anota la fuente de donde sale la tarjeta: título y página del fragmento [F] o la referencia del tema [R] (autor o sociedad, título breve y año). Nunca inventes páginas ni fuentes; si no la sabes, deja source vacío.`,
+Creas tarjetas de memoria tipo Anki para repetición espaciada: una idea por tarjeta, pregunta precisa al frente y respuesta breve y completa atrás (máximo tres líneas, puede incluir cifras, criterios o clasificaciones). Prioriza lo que más se pregunta y lo que cambia decisiones clínicas. Evita preguntas de sí o no, tarjetas triviales y repetir las tarjetas que el residente ya tiene. En source anota la fuente de donde sale la tarjeta: título y página del fragmento [F] o la referencia del tema [R] (autor o sociedad, título breve y año). Nunca inventes páginas ni fuentes; si no la sabes, deja source vacío.
+Cada tarjeta lleva level, su dificultad: 1 básico (definiciones, datos y conceptos esenciales), 2 intermedio (clasificaciones, criterios, manejo habitual), 3 avanzado (decisiones clínicas, excepciones, complicaciones), 4 muy difícil (casos tipo examen de certificación, matices de guías, cifras finas, diagnóstico diferencial). Si se pide un nivel, todas las tarjetas son de ese nivel; si se pide mezcla, reparte entre los cuatro.
+${DIAGRAM_RULES}`,
   quiz: `${BASE}
 Diseñas evaluaciones de nivel de residencia y examen de certificación (Consejo Mexicano de Cirugía General). Las de opción múltiple llevan un caso clínico breve cuando aplique, 4 o 5 opciones plausibles, una sola correcta (answer_index base 0) y explicación de por qué es correcta y por qué las otras no. Las abiertas llevan respuesta modelo y rúbrica con los elementos que deben mencionarse. En opciones de abiertas deja options vacío y answer_index en -1. Cubre los temas de forma proporcional.
-Cada pregunta lleva en citation la fuente concreta que sustenta la respuesta correcta, tomada solo del material recibido: un fragmento de las fuentes del usuario ([F] con su título y página, por ejemplo "Sabiston, 21a ed., p. 1123") o una referencia del tema ([R] con autor o sociedad, título breve y año, por ejemplo "WSES Jerusalem guidelines, 2020"). La explicación menciona esa fuente. Nunca inventes una fuente, página o año; si el material no la trae, deja citation vacío.`,
+Cada pregunta lleva en citation la fuente concreta que sustenta la respuesta correcta, tomada solo del material recibido: un fragmento de las fuentes del usuario ([F] con su título y página, por ejemplo "Sabiston, 21a ed., p. 1123") o una referencia del tema ([R] con autor o sociedad, título breve y año, por ejemplo "WSES Jerusalem guidelines, 2020"). La explicación menciona esa fuente. Nunca inventes una fuente, página o año; si el material no la trae, deja citation vacío.
+Agrega diagram en las preguntas donde un esquema ayude a entender la explicación (de una cuarta parte a la mitad de las preguntas). ${DIAGRAM_RULES}`,
   grade: `${BASE}
 Calificas respuestas abiertas de residentes contra la respuesta modelo y la rúbrica. score va de 0 a 1. La retroalimentación dice qué estuvo bien, qué faltó o estuvo mal, y cómo completarlo, en dos a cuatro oraciones, con tono de profesor exigente y respetuoso. overall resume fortalezas y temas a repasar.
 En citation pon la fuente que respalda la corrección: usa la fuente indicada en la pregunta si existe; si no, una guía o texto de referencia ampliamente reconocido que conozcas con certeza (sociedad o autor, título breve y año). La retroalimentación menciona esa fuente. Nunca inventes páginas, años ni títulos; si no estás seguro, deja citation vacío.`,
@@ -417,13 +422,43 @@ async function searchChunks(db: SupabaseClient, q: string, plan: string | null, 
 async function sourceText(db: SupabaseClient, sourceId: string, from?: number, to?: number) {
   const { data: s } = await db.from('study_sources').select('title').eq('id', sourceId).maybeSingle()
   if (!s) throw new UserError('Fuente no encontrada')
-  let q = db.from('study_chunks').select('page,content').eq('source_id', sourceId).order('idx').limit(60)
+  let q = db.from('study_chunks').select('page,content').eq('source_id', sourceId).order('idx').limit(80)
   if (from) q = q.gte('page', from)
   if (to) q = q.lte('page', to)
   const { data } = await q
   const text = (data ?? []).map((c) => `${c.page ? `[p. ${c.page}] ` : ''}${c.content}`).join('\n').slice(0, 120000)
   if (!text) throw new UserError('Esa fuente no tiene texto en ese rango de páginas')
   return `Fuente: ${s.title}\n${text}`
+}
+
+/** Fragmentos de una fuente que tratan el tema (cualquiera de sus palabras); si no hay, el inicio de la fuente. */
+async function sourceFor(db: SupabaseClient, sourceId: string, topic: string, max: number) {
+  const { data: src } = await db.from('study_sources').select('title').eq('id', sourceId).maybeSingle()
+  if (!src) throw new UserError('Fuente no encontrada')
+  const words = [...new Set(topic.toLowerCase().normalize('NFC').match(/[a-záéíóúüñ0-9]{4,}/g) ?? [])].slice(0, 12)
+  let rows: { page: number | null; content: string }[] = []
+  if (words.length) {
+    const { data } = await db.from('study_chunks').select('page,content').eq('source_id', sourceId)
+      .textSearch('tsv', words.join(' | '), { config: 'spanish' }).order('idx').limit(40)
+    rows = (data ?? []) as typeof rows
+  }
+  if (rows.length < 4) {
+    const { data } = await db.from('study_chunks').select('page,content').eq('source_id', sourceId).order('idx').limit(40)
+    rows = [...rows, ...((data ?? []) as typeof rows)].slice(0, 40)
+  }
+  const text = rows.map((c) => `${c.page ? `[p. ${c.page}] ` : ''}${c.content}`).join('\n').slice(0, max)
+  if (!text) throw new UserError(`La fuente ${src.title} no tiene texto`)
+  return `Fuente: ${src.title}\n${text}`
+}
+
+/** Texto de las fuentes que el usuario eligió para un tema (hasta 8), repartido en max caracteres. */
+async function chosenSources(db: SupabaseClient, ids: unknown, topic: string, max: number) {
+  const list = [...new Set((Array.isArray(ids) ? ids : []).map((x) => s(x, 40)).filter(Boolean))].slice(0, 8)
+  if (!list.length) return ''
+  const share = Math.floor(max / list.length)
+  const out: string[] = []
+  for (const id of list) out.push(await sourceFor(db, id, topic, share))
+  return `\n\nFuentes elegidas por el residente (úsalas como base principal):\n${out.join('\n\n')}`
 }
 
 const clampInt = (v: unknown, min: number, max: number, d: number) => {
@@ -489,23 +524,56 @@ Deno.serve(async (req) => {
       }
       case 'guide': {
         const ctx = await topicContext(db, s(body.topic_id, 40))
-        return (await withSearch(ai, 'guide', `${ctx.text}\n\nEscribe la guía de estudio de este tema. Fecha de hoy ${today}.`))
+        const extra = await chosenSources(db, body.source_ids, ctx.topic.title, 60000)
+        return (await withSearch(ai, 'guide', `${ctx.text}${extra}\n\nEscribe la guía de estudio de este tema. Fecha de hoy ${today}.`))
       }
       case 'cards': {
-        const n = clampInt(body.n, 5, 60, 20)
-        let text = ''
-        if (body.source_id) text = await sourceText(db, s(body.source_id, 40), clampInt(body.from, 1, 100000, 0) || undefined, clampInt(body.to, 1, 100000, 0) || undefined)
-        else if (body.topic_id) text = (await topicContext(db, s(body.topic_id, 40))).text
-        else text = s(body.text, 60000)
-        if (text.trim().length < 40) throw new UserError('Falta material para crear tarjetas')
+        const n = clampInt(body.n, 3, 30, 12)
+        const level = clampInt(body.level, 0, 4, 0)
+        const parts: string[] = []
+        const sourceIds = [...new Set([...(Array.isArray(body.source_ids) ? body.source_ids : []), body.source_id].filter(Boolean).map((x) => s(x, 40)))].slice(0, 8)
+        let topicTitle = s(body.topic_title, 300).trim()
+        if (body.topic_id) {
+          const ctx = await topicContext(db, s(body.topic_id, 40))
+          parts.push(ctx.text)
+          topicTitle = ctx.topic.title
+        } else if (topicTitle) parts.push(`Tema: ${topicTitle}`)
+        const from = clampInt(body.from, 1, 100000, 0) || undefined
+        const to = clampInt(body.to, 1, 100000, 0) || undefined
+        const share = Math.floor(90000 / Math.max(1, sourceIds.length))
+        for (const id of sourceIds) {
+          // Un artículo o capítulo completo cabe entero; de un libro se toman las páginas pedidas o lo que trata el tema.
+          const { count } = await db.from('study_chunks').select('id', { count: 'exact', head: true }).eq('source_id', id)
+          const whole = from || (sourceIds.length === 1 && (!topicTitle || (count ?? 0) <= 70))
+          parts.push(whole ? await sourceText(db, id, from, to) : await sourceFor(db, id, topicTitle, share))
+        }
+        const free = s(body.text, 60000).trim()
+        if (free) parts.push(free)
+        if (topicTitle && !sourceIds.length && !free && !body.topic_id) parts.push('No hay fuentes: usa solo conocimiento consolidado de guías internacionales vigentes y textos de referencia, y en source cita la guía o el texto con su año solo si estás seguro.')
+        if (parts.join('').trim().length < 40) throw new UserError('Falta material para crear tarjetas: elige un tema o una fuente con texto.')
         const focus = s(body.focus, 500)
-        return (await structured(ai, 'cards', `${text}\n\nCrea ${n} tarjetas.${focus ? ` Enfócate en: ${focus}` : ''}`, 24000))
+        const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 80).map((x) => `- ${s(x, 200)}`).join('\n')
+        const ask = [
+          `Crea ${n} tarjetas.`,
+          level ? `Todas de nivel ${level}.` : 'Mezcla los cuatro niveles.',
+          body.diagrams === false ? 'No incluyas diagramas (diagram vacío).' : 'Incluye diagrama en las tarjetas donde un esquema ayude a recordar.',
+          focus ? `Enfócate en: ${focus}` : '',
+          avoid ? `Ya tiene estas tarjetas, no las repitas:\n${avoid}` : '',
+        ].filter(Boolean).join(' ')
+        return (await structured(ai, 'cards', `${parts.join('\n\n').slice(0, 150000)}\n\n${ask}`, 16000, 'low'))
       }
       case 'quiz': {
         const ids = (Array.isArray(body.topic_ids) ? body.topic_ids : []).slice(0, 12).map((x) => s(x, 40))
         if (!ids.length) throw new UserError('Elige al menos un tema')
         const parts: string[] = []
-        for (const id of ids) parts.push((await topicContext(db, id)).text.slice(0, Math.floor(90000 / ids.length)))
+        const titles: string[] = []
+        for (const id of ids) {
+          const ctx = await topicContext(db, id)
+          titles.push(ctx.topic.title)
+          parts.push(ctx.text.slice(0, Math.floor(90000 / ids.length)))
+        }
+        const extra = await chosenSources(db, body.source_ids, titles.join(' '), 60000)
+        if (extra) parts.push(extra)
         const mcq = clampInt(body.n_mcq, 0, 60, 10)
         const open = clampInt(body.n_open, 0, 15, 2)
         if (!mcq && !open) throw new UserError('Indica cuántas preguntas')

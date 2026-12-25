@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { ia } from '../../lib/ia'
-import { generateCards, monthLabel, saveAIRefs, uploadSource, verifySource } from '../../lib/study'
+import { monthLabel, saveAIRefs, uploadSource, verifySource } from '../../lib/study'
+import { LEVELS } from '../../lib/srs'
+import { createDoc, getToken, googleConfigured, saraFolder } from '../../lib/google'
+import { Diagram } from '../../components/study/Diagram'
+import GenerateModal from '../../components/study/Generate'
 import VerifyBadge from '../../components/study/VerifyBadge'
 import { StudyThisButton } from '../../components/study/Motivation'
 import { useAssistant, useAssistantTopic } from '../../lib/assistant'
@@ -115,6 +119,7 @@ export default function TopicView() {
 
 function GuideTab({ topic, editor, onSaved }: { topic: StudyTopic; editor: boolean; onSaved: () => void }) {
   const toast = useToast()
+  const { profile } = useAuth()
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState<{ guide: string; refs: Record<string, unknown>[]; cited: Cited } | null>(null)
   const [editing, setEditing] = useState(false)
@@ -135,6 +140,27 @@ function GuideTab({ topic, editor, onSaved }: { topic: StudyTopic; editor: boole
   }
 
   const shown = draft?.guide ?? topic.guide
+  const paper = useRef<HTMLElement>(null)
+  // Con el Client ID de Google se crea el documento en la carpeta SARA; sin él, se copia con formato y se abre un documento nuevo.
+  const toDocs = async () => {
+    const html = `<h1>${topic.title.replace(/</g, '&lt;')}</h1>${paper.current?.innerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '') ?? ''}`
+    if (googleConfigured && profile) {
+      try {
+        await getToken()
+        const folder = await saraFolder(profile.drive_folder_id ?? localStorage.getItem(`sara-drive-${profile.id}`))
+        if (folder.id !== profile.drive_folder_id) { localStorage.setItem(`sara-drive-${profile.id}`, folder.id); await supabase.from('profiles').update({ drive_folder_id: folder.id }).eq('id', profile.id) }
+        const d = await createDoc(`Guía, ${topic.title}`, html, folder.id)
+        window.open(d.webViewLink, '_blank', 'noopener')
+        toast('Guía guardada en tu carpeta SARA de Google Drive')
+        return
+      } catch (e) { toast(`Google: ${(e as Error).message}`) }
+    }
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([shown], { type: 'text/plain' }) })])
+    } catch { await navigator.clipboard.writeText(shown) }
+    window.open(`https://docs.google.com/document/create?title=${encodeURIComponent(`Guía, ${topic.title}`)}`, '_blank', 'noopener')
+    toast('Guía copiada con formato: pégala en el documento nuevo (los diagramas no se copian)')
+  }
   if (busy) return <div className="thinking"><span />Investigando guías y artículos recientes y redactando la guía. Puede tardar un par de minutos.</div>
   if (editing) return (
     <div className="stack">
@@ -154,8 +180,9 @@ function GuideTab({ topic, editor, onSaved }: { topic: StudyTopic; editor: boole
         <button className="btn ghost sm" onClick={make}><Icon name="refresh" />{editor ? 'Regenerar' : 'Generar mi versión'}</button>
         {editor && <button className="btn quiet sm" onClick={() => { setText(shown); setEditing(true) }}><Icon name="edit" />Editar</button>}
         <button className="btn quiet sm" onClick={() => { navigator.clipboard.writeText(shown); toast('Guía copiada') }}><Icon name="copy" />Copiar</button>
+        <button className="btn quiet sm" onClick={toDocs}><Icon name="doc" />Llevar a Google Docs</button>
       </div>
-      <article className="paper"><Markdown text={shown} /></article>
+      <article className="paper" ref={paper}><Markdown text={shown} /></article>
       {draft && draft.cited.length > 0 && (
         <div className="card">
           <div className="eyebrow" style={{ marginBottom: 8 }}>Fuentes consultadas</div>
@@ -171,38 +198,42 @@ function CardsTab({ topic }: { topic: StudyTopic }) {
   const [cards, setCards] = useState<Flashcard[] | null>(null)
   const [gen, setGen] = useState(false)
   const [add, setAdd] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [n, setN] = useState(20)
-  const [focus, setFocus] = useState('')
   const [flip, setFlip] = useState<string | null>(null)
+  const [level, setLevel] = useState(0)
 
   const load = () => supabase.from('flashcards').select('*').eq('topic_id', topic.id).order('created_at').then(({ data }) => setCards((data as Flashcard[]) ?? []))
   useEffect(() => { load() }, [topic.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = async () => {
-    setBusy(true)
-    const r = await generateCards({ topic, n, focus })
-    setBusy(false)
-    if ('error' in r && r.error) { toast(r.error); return }
-    setGen(false); toast(`${(r as { count: number }).count} tarjetas nuevas`); load()
-  }
-  const due = (cards ?? []).filter((c) => !c.suspended && c.due <= new Date().toISOString().slice(0, 10)).length
+  const today = new Date().toISOString().slice(0, 10)
+  const due = (cards ?? []).filter((c) => !c.suspended && (!c.stability || c.due <= today)).length
+  const shown = (cards ?? []).filter((c) => !level || (c.level ?? 2) === level)
 
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="row wrap">
         <Link to={`/estudio/repaso?tema=${topic.id}`} className="btn primary sm"><Icon name="play" />Repasar{due ? ` ${due}` : ''}</Link>
-        <button className="btn ghost sm" onClick={() => setGen(true)}>Crear con IA</button>
+        <button className="btn ghost sm" onClick={() => setGen(true)}><Icon name="plus" />Crear con IA</button>
         <button className="btn quiet sm" onClick={() => setAdd(true)}><Icon name="plus" />Manual</button>
         <span className="tiny muted">Tus tarjetas son personales; se programan con repetición espaciada.</span>
       </div>
+      {!!cards?.length && (
+        <div className="pill-row" aria-label="Nivel">
+          <button className={`pill${!level ? ' on' : ''}`} onClick={() => setLevel(0)}>Todas<span className="n">{cards.length}</span></button>
+          {LEVELS.map((l) => {
+            const n = cards.filter((c) => (c.level ?? 2) === l.value).length
+            return n ? <button key={l.value} className={`pill${level === l.value ? ' on' : ''}`} title={l.hint} onClick={() => setLevel(l.value)}>{l.value} {l.label}<span className="n">{n}</span></button> : null
+          })}
+        </div>
+      )}
       {!cards ? <Skeleton n={3} h={60} /> : !cards.length ? <Empty icon="cards">Sin tarjetas para este tema</Empty> : (
         <div className="card-grid">
-          {cards.map((c) => (
+          {shown.map((c) => (
             <div key={c.id} className="flash-wrap">
               <button className={`flash${flip === c.id ? ' back' : ''}`} onClick={() => setFlip(flip === c.id ? null : c.id)}>
+                <span className={`level-tag l${c.level ?? 2} tiny`}>{c.level ?? 2}</span>
                 <span className="flash-face">{flip === c.id ? c.back : c.front}</span>
-                <span className="tiny muted">{flip === c.id ? (c.source || 'Respuesta') : `Próximo repaso ${fmtDate(c.due, { day: 'numeric', month: 'short' })}`}</span>
+                {flip === c.id && c.diagram && <Diagram code={c.diagram} />}
+                <span className="tiny muted">{flip === c.id ? (c.source || 'Respuesta') : c.stability ? `Próximo repaso ${fmtDate(c.due, { day: 'numeric', month: 'short' })}` : 'Nueva'}</span>
               </button>
               <button className="icon-btn flash-del" aria-label="Eliminar tarjeta" title="Eliminar tarjeta" onClick={async () => {
                 await supabase.from('flashcards').delete().eq('id', c.id)
@@ -213,15 +244,7 @@ function CardsTab({ topic }: { topic: StudyTopic }) {
           ))}
         </div>
       )}
-      {gen && (
-        <Modal title="Crear tarjetas con IA" onClose={() => setGen(false)} footer={<><button className="btn ghost" onClick={() => setGen(false)}>Cancelar</button><button className="btn primary" disabled={busy} onClick={run}>{busy ? 'Creando' : 'Crear'}</button></>}>
-          <div className="form-grid">
-            <Field label="Cantidad"><input type="number" className="input" min={5} max={60} value={n} onChange={(e) => setN(Number(e.target.value))} /></Field>
-            <Field label="Enfoque" hint="Opcional" full><input className="input" value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="Clasificaciones, dosis, criterios quirúrgicos" /></Field>
-          </div>
-          <p className="tiny muted" style={{ marginTop: 10 }}>Se basan en las fuentes del tema y su guía.</p>
-        </Modal>
-      )}
+      {gen && <GenerateModal topic={topic} onClose={() => setGen(false)} onDone={load} />}
       {add && <ManualCard topic={topic} onClose={() => setAdd(false)} onSaved={load} />}
     </div>
   )
@@ -230,8 +253,10 @@ function CardsTab({ topic }: { topic: StudyTopic }) {
 function ManualCard({ topic, onClose, onSaved }: { topic: StudyTopic; onClose: () => void; onSaved: () => void }) {
   const [front, setFront] = useState('')
   const [back, setBack] = useState('')
+  const [level, setLevel] = useState(2)
   const save = async (again: boolean) => {
-    await supabase.from('flashcards').insert({ front, back, topic_id: topic.id, plan_id: topic.plan_id })
+    const { error } = await supabase.from('flashcards').insert({ front, back, level, topic_id: topic.id, plan_id: topic.plan_id })
+    if (error) await supabase.from('flashcards').insert({ front, back, topic_id: topic.id, plan_id: topic.plan_id })
     onSaved(); setFront(''); setBack('')
     if (!again) onClose()
   }
@@ -239,6 +264,9 @@ function ManualCard({ topic, onClose, onSaved }: { topic: StudyTopic; onClose: (
     <Modal title="Nueva tarjeta" onClose={onClose} footer={<><button className="btn ghost" disabled={!front.trim() || !back.trim()} onClick={() => save(true)}>Guardar y otra</button><button className="btn primary" disabled={!front.trim() || !back.trim()} onClick={() => save(false)}>Guardar</button></>}>
       <Field label="Frente" full><div className="field-capture"><textarea className="textarea" rows={3} autoFocus value={front} onChange={(e) => setFront(e.target.value)} /><CaptureTools onText={(t) => setFront((p) => appendText(p, t))} /></div></Field>
       <Field label="Reverso" full><div className="field-capture"><textarea className="textarea" rows={4} value={back} onChange={(e) => setBack(e.target.value)} /><CaptureTools onText={(t) => setBack((p) => appendText(p, t))} /></div></Field>
+      <Field label="Dificultad" full group>
+        <div className="pill-row">{LEVELS.map((l) => <button type="button" key={l.value} className={`pill${level === l.value ? ' on' : ''}`} title={l.hint} onClick={() => setLevel(l.value)}>{l.value} {l.label}</button>)}</div>
+      </Field>
     </Modal>
   )
 }

@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { GRADES, nextLabel, schedule } from '../../lib/srs'
+import { GRADES, LEVELS, isNew, levelLabel, nextLabel, retrievability, schedule, sessionOrder } from '../../lib/srs'
+import { useAuth } from '../../lib/auth'
+import { Diagram } from '../../components/study/Diagram'
+import GenerateModal from '../../components/study/Generate'
 import { isoDate, today } from '../../lib/format'
 import { ia } from '../../lib/ia'
 import { monthKey } from '../../lib/study'
@@ -18,39 +21,88 @@ const MODES: { value: Mode; label: string }[] = [
 ]
 const NO_PLAN = 'sin'
 
-/** Repaso por plan de estudio y por modalidad: tarjetas, respuesta escrita o cuestionario. */
+/** Repaso por plan, tema y nivel, con tres modalidades: tarjetas, respuesta escrita o cuestionario. */
 export default function Review() {
+  const { profile, refreshProfile } = useAuth()
+  const toast = useToast()
   const [params, setParams] = useSearchParams()
   const topicId = params.get('tema')
   const plan = params.get('plan') ?? ''
+  const level = Number(params.get('nivel')) || 0
   const mode = (params.get('modo') as Mode) || 'tarjetas'
   const [plans, setPlans] = useState<StudyPlan[]>([])
+  const [topic, setTopic] = useState<StudyTopic | null>(null)
   const [due, setDue] = useState<Flashcard[] | null>(null)
+  const [fresh, setFresh] = useState<Flashcard[]>([])
+  const [learned, setLearned] = useState(0)
+  const newLeft = due && fresh.length ? Math.max(0, (profile?.new_cards_per_day ?? 20) - learned) : 0
+  const [gen, setGen] = useState(false)
 
-  const loadDue = () => {
+  const loadDue = async () => {
+    if (!profile) return
     const t = isoDate(today())
-    let q = supabase.from('flashcards').select('*').eq('suspended', false).lte('due', t).order('due').limit(1000)
-    if (topicId) q = q.eq('topic_id', topicId)
-    q.then(({ data }) => setDue((data as Flashcard[]) ?? []))
+    let q = supabase.from('flashcards').select('*').eq('suspended', false).not('stability', 'is', null).lte('due', t).order('due').limit(1000)
+    let qn = supabase.from('flashcards').select('*').eq('suspended', false).is('stability', null).order('level').order('created_at').limit(400)
+    if (topicId) { q = q.eq('topic_id', topicId); qn = qn.eq('topic_id', topicId) }
+    const [{ data, error }, { data: nw }, { count: learned }] = await Promise.all([
+      q, qn,
+      supabase.from('study_reviews').select('id', { count: 'exact', head: true }).eq('user_id', profile.id).is('elapsed_days', null).gte('reviewed_at', `${t}T00:00:00`),
+    ])
+    if (error) {
+      // Sin la migración 26 todavía: el repaso funciona como antes.
+      const { data: old } = await supabase.from('flashcards').select('*').eq('suspended', false).lte('due', t).order('due').limit(1000)
+      setDue(((old ?? []) as Flashcard[]).map((c) => ({ ...c, level: c.level ?? 2 })).filter((c) => !topicId || c.topic_id === topicId))
+      setFresh([])
+      return
+    }
+    setDue((data as Flashcard[]) ?? [])
+    setFresh((nw as Flashcard[]) ?? [])
+    setLearned(learned ?? 0)
   }
   useEffect(() => {
     supabase.from('study_plans').select('*').order('created_at').then(({ data }) => setPlans((data as StudyPlan[]) ?? []))
   }, [])
-  useEffect(loadDue, [topicId])
+  useEffect(() => {
+    if (topicId) supabase.from('study_topics').select('*').eq('id', topicId).maybeSingle().then(({ data }) => setTopic(data as StudyTopic | null))
+    else setTopic(null)
+  }, [topicId])
+  useEffect(() => { loadDue() }, [topicId, profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params)
     if (v) next.set(k, v); else next.delete(k)
     setParams(next, { replace: true })
   }
-  const countFor = (p: string) => (due ?? []).filter((c) => (p === NO_PLAN ? !c.plan_id : !p || c.plan_id === p)).length
-  const hasLoose = (due ?? []).some((c) => !c.plan_id)
+  const byPlan = (c: Flashcard, p = plan) => (p === NO_PLAN ? !c.plan_id : !p || c.plan_id === p)
+  // Las nuevas entran hasta el límite diario, primero las del plan y nivel elegidos.
+  const pool = useMemo(() => {
+    if (!due) return null
+    const d = due.filter((c) => byPlan(c))
+    const n = fresh.filter((c) => byPlan(c)).slice(0, newLeft)
+    return [...d, ...n]
+  }, [due, fresh, newLeft, plan]) // eslint-disable-line react-hooks/exhaustive-deps
+  const countFor = (p: string) => (due ?? []).filter((c) => byPlan(c, p)).length + Math.min(newLeft, fresh.filter((c) => byPlan(c, p)).length)
+  const levelCount = (l: number) => (pool ?? []).filter((c) => !l || c.level === l).length
+  const hasLoose = [...(due ?? []), ...fresh].some((c) => !c.plan_id)
+  const cards = (pool ?? []).filter((c) => !level || c.level === level)
 
   return (
     <>
       <Link to={topicId ? `/estudio/tema/${topicId}` : '/estudio'} className="back"><Icon name="back" />{topicId ? 'Tema' : 'Estudio'}</Link>
       <div className="page-head">
-        <div><div className="eyebrow">Repaso</div><h1>Repasar</h1></div>
+        <div><div className="eyebrow">Repaso</div><h1>{topic ? topic.title : 'Repasar'}</h1></div>
+        <div className="row wrap">
+          <label className="row small muted" style={{ gap: 8 }} title="Tarjetas nuevas que entran cada día además del repaso">
+            Nuevas al día
+            <select className="select" style={{ width: 84 }} value={profile?.new_cards_per_day ?? 20} onChange={async (e) => {
+              const { error } = await supabase.from('profiles').update({ new_cards_per_day: Number(e.target.value) }).eq('id', profile!.id)
+              if (error) toast(error.message); else await refreshProfile()
+            }}>
+              {[0, 10, 20, 30, 50, 100].map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+          </label>
+          <button className="btn ghost" onClick={() => setGen(true)}><Icon name="plus" />Generar</button>
+        </div>
       </div>
       <div className="review-filters">
         {!topicId && (
@@ -62,46 +114,83 @@ export default function Review() {
             {hasLoose && <button className={`pill${plan === NO_PLAN ? ' on' : ''}`} onClick={() => set('plan', NO_PLAN)}>Sin plan<span className="n">{countFor(NO_PLAN) || ''}</span></button>}
           </div>
         )}
+        {mode !== 'cuestionario' && (
+          <div className="pill-row" role="tablist" aria-label="Nivel">
+            <button className={`pill${!level ? ' on' : ''}`} onClick={() => set('nivel', '')}>Todos los niveles</button>
+            {LEVELS.map((l) => (
+              <button key={l.value} className={`pill${level === l.value ? ' on' : ''}`} title={l.hint} onClick={() => set('nivel', String(l.value))}>{l.value} {l.label}<span className="n">{levelCount(l.value) || ''}</span></button>
+            ))}
+          </div>
+        )}
         <Segmented value={mode} options={MODES} onChange={(v) => set('modo', v === 'tarjetas' ? '' : v)} />
       </div>
-      <div className="rise" key={mode + plan}>
+      <div className="rise" key={mode + plan + level}>
         {mode === 'cuestionario'
-          ? <QuizMode planId={plan && plan !== NO_PLAN ? plan : ''} plans={plans} />
-          : !due ? <Skeleton n={1} h={320} />
-          : <CardsMode cards={due.filter((c) => (plan === NO_PLAN ? !c.plan_id : !plan || c.plan_id === plan))} write={mode === 'escribir'} onDone={loadDue} />}
+          ? <QuizMode planId={plan && plan !== NO_PLAN ? plan : ''} topicId={topicId} plans={plans} />
+          : !pool ? <Skeleton n={1} h={320} />
+          : <CardsMode cards={cards} write={mode === 'escribir'} topicId={topicId} level={level} plan={plan} onDone={loadDue} onGenerate={() => setGen(true)} />}
       </div>
+      {gen && <GenerateModal topic={topic} onClose={() => setGen(false)} onDone={loadDue} />}
     </>
   )
 }
 
-function CardsMode({ cards, write, onDone }: { cards: Flashcard[]; write: boolean; onDone: () => void }) {
-  const [queue, setQueue] = useState<Flashcard[]>(() => shuffle(cards))
+function CardsMode({ cards, write, topicId, level, plan, onDone, onGenerate }: {
+  cards: Flashcard[]; write: boolean; topicId: string | null; level: number; plan: string; onDone: () => void; onGenerate: () => void
+}) {
+  const toast = useToast()
+  const [queue, setQueue] = useState<Flashcard[]>(() => sessionOrder(cards))
   const [shown, setShown] = useState(false)
   const [answer, setAnswer] = useState('')
   const [done, setDone] = useState(0)
+  const [ahead, setAhead] = useState(false)
   const [upcoming, setUpcoming] = useState<{ due: string; n: number }[]>([])
 
   useEffect(() => {
-    supabase.from('flashcards').select('due').eq('suspended', false).gt('due', isoDate(today())).order('due').limit(1000).then(({ data }) => {
+    let q = supabase.from('flashcards').select('due').eq('suspended', false).gt('due', isoDate(today())).order('due').limit(1000)
+    if (topicId) q = q.eq('topic_id', topicId)
+    q.then(({ data }) => {
       const m = new Map<string, number>()
       for (const r of (data ?? []) as { due: string }[]) m.set(r.due, (m.get(r.due) ?? 0) + 1)
       setUpcoming([...m.entries()].slice(0, 7).map(([due, n]) => ({ due, n })))
     })
-  }, [])
+  }, [topicId])
+
+  /** Sin pendientes: repasa por adelantado las que más pronto se olvidarían, o aprende nuevas. */
+  const studyMore = async (kind: 'adelantar' | 'nuevas') => {
+    let q = supabase.from('flashcards').select('*').eq('suspended', false)
+    q = kind === 'nuevas' ? q.is('stability', null).order('level').order('created_at') : q.not('stability', 'is', null).gt('due', isoDate(today())).order('due')
+    if (topicId) q = q.eq('topic_id', topicId)
+    if (level) q = q.eq('level', level)
+    if (plan === NO_PLAN) q = q.is('plan_id', null)
+    else if (plan) q = q.eq('plan_id', plan)
+    const { data } = await q.limit(kind === 'nuevas' ? 10 : 200)
+    let list = (data as Flashcard[]) ?? []
+    if (kind === 'adelantar') list = list.sort((a, b) => retrievability(a) - retrievability(b)).slice(0, 20)
+    if (!list.length) { toast(kind === 'nuevas' ? 'No hay tarjetas nuevas; genera más' : 'No hay tarjetas para adelantar'); return }
+    setAhead(kind === 'adelantar')
+    setQueue(sessionOrder(list))
+  }
 
   const card = queue[0]
   const grade = async (g: number) => {
     if (!card) return
+    const elapsed = card.last_review ? (Date.now() - new Date(card.last_review).getTime()) / 86400000 : null
     const next = schedule(card, g)
     setShown(false); setAnswer('')
     // Una tarjeta fallada vuelve al final de la sesión.
     setQueue(g === 0 ? [...queue.slice(1), { ...card, ...next }] : queue.slice(1))
     if (g > 0) setDone((d) => d + 1)
-    await Promise.all([
+    const [{ error }] = await Promise.all([
       supabase.from('flashcards').update(next).eq('id', card.id),
-      supabase.from('study_reviews').insert({ card_id: card.id, grade: g }),
+      supabase.from('study_reviews').insert({ card_id: card.id, grade: g, level: card.level, stability: next.stability, elapsed_days: elapsed === null ? null : Number(elapsed.toFixed(3)) }),
     ])
-    if (queue.length === 1 && g > 0) onDone()
+    if (error) {
+      // Sin la migración 26: guarda solo las columnas de antes.
+      const { stability: _s, memory_difficulty: _d, last_review: _l, ...old } = next
+      await supabase.from('flashcards').update(old).eq('id', card.id)
+    }
+    if (queue.length === 1 && g > 0 && !ahead) onDone()
   }
 
   useEffect(() => {
@@ -116,15 +205,24 @@ function CardsMode({ cards, write, onDone }: { cards: Flashcard[]; write: boolea
 
   if (!card) return (
     <Empty icon="check">
-      {done ? 'Terminaste el repaso de este plan por hoy.' : 'No hay tarjetas pendientes hoy en este plan.'}
+      {done ? 'Terminaste lo pendiente por hoy.' : 'No hay tarjetas pendientes aquí por hoy.'}
       {upcoming.length > 0 && <div className="small" style={{ marginTop: 10 }}>Siguientes: {upcoming.map((u) => `${new Date(u.due + 'T12:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric' })} (${u.n})`).join(', ')}</div>}
-      <div className="small" style={{ marginTop: 10 }}>Prueba la modalidad Cuestionario o crea tarjetas desde un tema.</div>
+      <div className="row wrap" style={{ marginTop: 14, justifyContent: 'center' }}>
+        <button className="btn primary" onClick={() => studyMore('adelantar')}><Icon name="refresh" />Repasar por adelantado</button>
+        <button className="btn ghost" onClick={() => studyMore('nuevas')}><Icon name="cards" />10 tarjetas nuevas más</button>
+        <button className="btn ghost" onClick={onGenerate}><Icon name="plus" />Generar tarjetas</button>
+      </div>
     </Empty>
   )
+  const fresh = isNew(card)
   return (
     <div className="review">
-      <p className="small muted">{done} repasadas, {queue.length} pendientes</p>
+      <p className="small muted">{done} repasadas, {queue.length} pendientes{ahead ? ', por adelantado' : ''}</p>
       <div className="review-card" key={card.id + (shown ? 'b' : 'f')}>
+        <div className="review-meta tiny">
+          <span className={`level-tag l${card.level}`}>{card.level} {levelLabel(card.level)}</span>
+          {fresh ? <span className="muted">Nueva</span> : <span className="muted">Recuerdo estimado {Math.round(retrievability(card) * 100)} %</span>}
+        </div>
         <div className="review-front">{card.front}</div>
         {write && !shown && (
           <textarea className="textarea recall-answer" rows={3} autoFocus placeholder="Escribe tu respuesta antes de verla" value={answer} onChange={(e) => setAnswer(e.target.value)}
@@ -135,6 +233,7 @@ function CardsMode({ cards, write, onDone }: { cards: Flashcard[]; write: boolea
             <hr />
             {write && answer.trim() && <><div className="tiny muted">Tu respuesta</div><div className="recall-mine small">{answer}</div><div className="tiny muted" style={{ marginTop: 12 }}>Respuesta</div></>}
             <div className="review-back">{card.back}</div>
+            {card.diagram && <Diagram code={card.diagram} title={`Diagrama de ${card.front}`} />}
             {card.source && <div className="tiny muted" style={{ marginTop: 12 }}>{card.source}</div>}
           </>
         )}
@@ -159,7 +258,7 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F']
 type Item = QuizQuestion & { quiz: string }
 
 /** Cuestionario rápido: 10 preguntas de opción múltiple tomadas de las evaluaciones del plan. */
-function QuizMode({ planId, plans }: { planId: string; plans: StudyPlan[] }) {
+function QuizMode({ planId, topicId, plans }: { planId: string; topicId: string | null; plans: StudyPlan[] }) {
   const toast = useToast()
   const [pool, setPool] = useState<Item[] | null>(null)
   const [round, setRound] = useState(0)
@@ -170,26 +269,33 @@ function QuizMode({ planId, plans }: { planId: string; plans: StudyPlan[] }) {
 
   const load = () => {
     let q = supabase.from('quizzes').select('id,title,plan_id,questions').order('created_at', { ascending: false }).limit(60)
-    if (planId) q = q.eq('plan_id', planId)
+    if (topicId) q = q.eq('topic_id', topicId)
+    else if (planId) q = q.eq('plan_id', planId)
     q.then(({ data }) => {
       const items = ((data ?? []) as Pick<Quiz, 'id' | 'title' | 'questions'>[]).flatMap((z) =>
         z.questions.filter((x) => x.type === 'mcq' && x.options?.length > 1).map((x) => ({ ...x, quiz: z.title })))
       setPool(items)
     })
   }
-  useEffect(load, [planId])
+  useEffect(load, [planId, topicId])
   const items = useMemo(() => shuffle(pool ?? []).slice(0, 10), [pool, round])
 
   // Sin preguntas: arma una práctica con IA del siguiente tema del plan (o los del mes).
   const create = async () => {
-    const target = planId || plans[0]?.id
-    if (!target) { toast('Crea primero un plan de estudio'); return }
+    let chosen: StudyTopic[] = []
+    let target = planId || plans[0]?.id
     setBusy(true)
-    const { data } = await supabase.from('study_topics').select('*').eq('plan_id', target).is('parent_id', null)
-    const topics = (data as StudyTopic[]) ?? []
-    const month = topics.filter((t) => t.month === monthKey())
-    const nx = nextTopic(topics, await loadProgress([target]))
-    const chosen = (month.length ? month : nx ? [nx] : topics).slice(0, 4)
+    if (topicId) {
+      const { data } = await supabase.from('study_topics').select('*').eq('id', topicId).maybeSingle()
+      if (data) { chosen = [data as StudyTopic]; target = (data as StudyTopic).plan_id }
+    } else if (target) {
+      const { data } = await supabase.from('study_topics').select('*').eq('plan_id', target).is('parent_id', null)
+      const topics = (data as StudyTopic[]) ?? []
+      const month = topics.filter((t) => t.month === monthKey())
+      const nx = nextTopic(topics, await loadProgress([target]))
+      chosen = (month.length ? month : nx ? [nx] : topics).slice(0, 4)
+    }
+    if (!target) { setBusy(false); toast('Crea primero un plan de estudio o usa Generar con un tema'); return }
     if (!chosen.length) { setBusy(false); toast('El plan no tiene temas'); return }
     const r = await ia<{ title: string; questions: QuizQuestion[] }>('quiz', { topic_ids: chosen.map((t) => t.id), kind: 'practica', n_mcq: 10, n_open: 0 })
     if (r.error !== undefined) { setBusy(false); toast(r.error); return }
@@ -238,6 +344,7 @@ function QuizMode({ planId, plans }: { planId: string; plans: StudyPlan[] }) {
         {picked !== null && (
           <div className="feedback" style={{ marginTop: 12 }}>
             {q.explanation && <p className="small">{q.explanation}</p>}
+            {q.diagram && <Diagram code={q.diagram} />}
             {q.citation && <p className="tiny muted">{q.citation}</p>}
           </div>
         )}

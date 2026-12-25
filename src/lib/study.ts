@@ -3,6 +3,8 @@ import { chunk, extractFile, isImage, looksScanned, pdfPagesAsImages, type Extra
 import { ia } from './ia'
 import { fromAI, toRow } from './refs'
 import type { StudyTopic } from './types'
+import { cleanDiagram } from './diagram'
+import { getToken, googleConfigured, saraFolder, uploadFile } from './google'
 
 export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 export const monthLabel = (m: string | null) => {
@@ -132,18 +134,62 @@ export async function saveTopics(planId: string, proposal: PlanProposal) {
   }
 }
 
-/** Pide tarjetas a la IA y las guarda en el mazo del usuario. */
-export async function generateCards(args: { topic?: StudyTopic | null; source_id?: string; from?: number; to?: number; n: number; focus?: string; plan_id?: string | null }) {
-  const r = await ia<{ cards: { front: string; back: string; source: string }[] }>('cards', {
-    topic_id: args.topic?.id, source_id: args.source_id, from: args.from, to: args.to, n: args.n, focus: args.focus,
-  })
-  if (r.error !== undefined) return { error: r.error }
-  const rows = r.data.cards.filter((c) => c.front.trim() && c.back.trim()).map((c) => ({
-    front: c.front.slice(0, 1000), back: c.back.slice(0, 3000), source: c.source.slice(0, 500),
-    topic_id: args.topic?.id ?? null, plan_id: args.topic?.plan_id ?? args.plan_id ?? null,
-  }))
-  const { error } = await supabase.from('flashcards').insert(rows)
-  return error ? { error: error.message } : { count: rows.length }
+export interface CardRequest {
+  topic?: StudyTopic | null
+  /** Tema escrito libremente (sin tema del plan). */
+  topic_title?: string
+  source_id?: string
+  source_ids?: string[]
+  from?: number
+  to?: number
+  n: number
+  /** 1 a 4, o 0 para mezclar niveles. */
+  level?: number
+  diagrams?: boolean
+  focus?: string
+  plan_id?: string | null
+}
+
+type AICard = { front: string; back: string; source: string; level: number; diagram: string }
+
+/**
+ * Pide tarjetas a la IA por lotes de hasta 12 (cada llamada termina rápido y ninguna pasa el
+ * límite de tiempo), evita repetir las que ya existen del mismo tema y las guarda en el mazo.
+ */
+export async function generateCards(args: CardRequest, onStatus: (text: string) => void = () => {}) {
+  const size = 12
+  const batches: number[] = []
+  for (let left = Math.max(1, args.n); left > 0; left -= size) batches.push(Math.min(size, left))
+  const sources = [...new Set([...(args.source_ids ?? []), ...(args.source_id ? [args.source_id] : [])])]
+  let existing: string[] = []
+  if (args.topic?.id) {
+    const { data } = await supabase.from('flashcards').select('front').eq('topic_id', args.topic.id).order('created_at', { ascending: false }).limit(80)
+    existing = ((data ?? []) as { front: string }[]).map((c) => c.front)
+  }
+  let saved = 0
+  let lastError = ''
+  for (let i = 0; i < batches.length; i++) {
+    onStatus(batches.length > 1 ? `Creando tarjetas, parte ${i + 1} de ${batches.length}` : 'Creando tarjetas')
+    const r = await ia<{ cards: AICard[] }>('cards', {
+      topic_id: args.topic?.id, topic_title: args.topic_title, source_ids: sources, from: args.from, to: args.to,
+      n: batches[i], level: args.level ?? 0, diagrams: args.diagrams ?? true, focus: args.focus, avoid: existing.slice(0, 80),
+    })
+    if (r.error !== undefined) { lastError = r.error; if (!saved) break; continue }
+    const rows = r.data.cards.filter((c) => c.front.trim() && c.back.trim()).map((c) => ({
+      front: c.front.slice(0, 1000), back: c.back.slice(0, 3000), source: (c.source ?? '').slice(0, 500),
+      level: Math.min(4, Math.max(1, Math.round(Number(c.level) || 2))),
+      diagram: cleanDiagram(c.diagram).slice(0, 4000),
+      source_id: sources.length === 1 ? sources[0] : null,
+      topic_id: args.topic?.id ?? null, plan_id: args.topic?.plan_id ?? args.plan_id ?? null,
+    }))
+    if (!rows.length) continue
+    const { error } = await supabase.from('flashcards').insert(rows)
+    if (error) { lastError = error.message; break }
+    saved += rows.length
+    existing = [...rows.map((c) => c.front), ...existing]
+  }
+  if (!saved) return { error: lastError || 'No se crearon tarjetas' }
+  return { count: saved, partial: lastError || undefined }
 }
 
 /** Guarda referencias devueltas por la IA en un tema o un proyecto. */
@@ -158,4 +204,42 @@ export async function saveAIRefs(refs: Record<string, unknown>[], target: { topi
 export async function verifySource(sourceId: string) {
   const r = await ia<{ status: string; note: string }>('verify_source', { source_id: sourceId })
   return r.error !== undefined ? { error: r.error } : { status: r.data.status, note: r.data.note }
+}
+
+/** Plan personal donde quedan los temas que se piden al momento o salen de un artículo subido. */
+export const REVIEW_PLAN = 'Temas de repaso'
+
+/** Busca o crea un tema con ese título en el plan personal "Temas de repaso" (mes actual). */
+export async function reviewTopic(userId: string, title: string): Promise<StudyTopic> {
+  const clean = title.trim().slice(0, 300)
+  let { data: plan } = await supabase.from('study_plans').select('id').eq('user_id', userId).eq('title', REVIEW_PLAN).limit(1).maybeSingle()
+  if (!plan) {
+    const r = await supabase.from('study_plans').insert({ title: REVIEW_PLAN, description: 'Temas que pides al momento o que salen de tus artículos' }).select('id').single()
+    if (r.error || !r.data) throw new Error(r.error?.message ?? 'No se pudo crear el plan de repaso')
+    plan = r.data
+  }
+  const { data: same } = await supabase.from('study_topics').select('*').eq('plan_id', plan!.id).ilike('title', clean.replace(/[%_]/g, '')).limit(1).maybeSingle()
+  if (same) return same as StudyTopic
+  const { count } = await supabase.from('study_topics').select('id', { count: 'exact', head: true }).eq('plan_id', plan!.id)
+  const { data, error } = await supabase.from('study_topics').insert({ plan_id: plan!.id, title: clean, month: monthKey(), position: count ?? 0 }).select('*').single()
+  if (error || !data) throw new Error(error?.message ?? 'No se pudo crear el tema')
+  return data as StudyTopic
+}
+
+/**
+ * Guarda una copia del archivo original en la carpeta SARA del Google Drive del usuario y
+ * la liga a la fuente. Requiere VITE_GOOGLE_CLIENT_ID; el texto sigue en Supabase.
+ */
+export async function copyToDrive(file: File, sourceId: string, userId: string, stored: string | null | undefined) {
+  if (!googleConfigured) throw new Error('Google Drive no está configurado en este sitio')
+  await getToken()
+  const known = stored ?? localStorage.getItem(`sara-drive-${userId}`)
+  const folder = await saraFolder(known)
+  if (folder.id !== known) {
+    localStorage.setItem(`sara-drive-${userId}`, folder.id)
+    await supabase.from('profiles').update({ drive_folder_id: folder.id }).eq('id', userId)
+  }
+  const f = await uploadFile(file, folder.id)
+  await supabase.from('study_sources').update({ drive_file_id: f.id, drive_url: f.webViewLink }).eq('id', sourceId)
+  return { file: f, folder }
 }

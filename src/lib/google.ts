@@ -107,6 +107,38 @@ export async function shareWith(fileId: string, emails: string[]) {
   return ok
 }
 
+/** Carpeta SARA del usuario en su Drive: la guardada si sigue existiendo, o una nueva. */
+export async function saraFolder(stored?: string | null): Promise<DriveFile & { created: boolean }> {
+  if (stored) {
+    try {
+      const f = await call<DriveFile & { trashed?: boolean }>(`${API}/files/${encodeURIComponent(stored)}?fields=id,name,webViewLink,trashed`)
+      if (!f.trashed) return { ...f, created: false }
+    } catch { /* borrada o sin acceso: se crea otra */ }
+  }
+  const f = await createFolder('SARA, fuentes de estudio')
+  return { ...f, created: true }
+}
+
+/** Sube un archivo tal cual (PDF, Word, etc.) a una carpeta con carga reanudable. */
+export async function uploadFile(file: File, parent: string): Promise<DriveFile> {
+  const t = await getToken()
+  const start = await fetch(`${UPLOAD}/files?uploadType=resumable&fields=id,name,webViewLink`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${t}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Type': file.type || 'application/octet-stream',
+      'X-Upload-Content-Length': String(file.size),
+    },
+    body: JSON.stringify({ name: file.name, parents: [parent] }),
+  })
+  const url = start.headers.get('Location')
+  if (!start.ok || !url) throw new Error(`Google Drive no aceptó el archivo (${start.status})`)
+  const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file })
+  if (!res.ok) throw new Error(`No se pudo subir a Google Drive (${res.status})`)
+  return res.json() as Promise<DriveFile>
+}
+
 /** Tipo de documento a partir de un enlace pegado. */
 export function kindFromUrl(url: string) {
   if (/\/folders\//.test(url)) return 'carpeta' as const
