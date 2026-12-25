@@ -409,7 +409,12 @@ function errorMessage(err: unknown) {
   console.error(err)
   if (err instanceof Anthropic.RateLimitError) return 'El servicio está saturado. Intenta en un minuto.'
   if (err instanceof Anthropic.AuthenticationError) return 'La clave de Anthropic no es válida.'
-  if (err instanceof Anthropic.BadRequestError) return 'El documento o la solicitud no se pudo procesar (revisa tamaño y número de páginas).'
+  if (err instanceof Anthropic.BadRequestError) {
+    // La razón real del rechazo ayuda a corregir; no contiene datos del usuario.
+    const detail = String((err as { error?: { error?: { message?: string } } }).error?.error?.message ?? err.message ?? '').slice(0, 300)
+    if (/too (large|long)|exceeds|maximum|too many/i.test(detail)) return `El material es demasiado grande para una sola solicitud. Elige menos páginas o menos fuentes. (${detail})`
+    return `La IA rechazó la solicitud: ${detail || 'sin detalle'}`
+  }
   if (err instanceof SyntaxError) return 'La respuesta llegó incompleta. Intenta de nuevo.'
   return 'La IA no respondió. Intenta de nuevo.'
 }
