@@ -7,7 +7,7 @@ import { Diagram } from '../../components/study/Diagram'
 import GenerateModal from '../../components/study/Generate'
 import { isoDate, today } from '../../lib/format'
 import { ia } from '../../lib/ia'
-import { monthKey } from '../../lib/study'
+import { generateCards, monthKey } from '../../lib/study'
 import { loadProgress, nextTopic } from '../../lib/progress'
 import type { Flashcard, Quiz, QuizQuestion, StudyPlan, StudyTopic } from '../../lib/types'
 import { Empty, Segmented, Skeleton, useToast } from '../../components/ui'
@@ -34,6 +34,7 @@ export default function Review() {
   const [topic, setTopic] = useState<StudyTopic | null>(null)
   const [due, setDue] = useState<Flashcard[] | null>(null)
   const [fresh, setFresh] = useState<Flashcard[]>([])
+  const [later, setLater] = useState<Flashcard[]>([])
   const [learned, setLearned] = useState(0)
   const newLeft = due && fresh.length ? Math.max(0, (profile?.new_cards_per_day ?? 20) - learned) : 0
   const [gen, setGen] = useState(false)
@@ -42,21 +43,27 @@ export default function Review() {
     if (!profile) return
     const t = isoDate(today())
     let q = supabase.from('flashcards').select('*').eq('suspended', false).not('stability', 'is', null).lte('due', t).order('due').limit(1000)
-    let qn = supabase.from('flashcards').select('*').eq('suspended', false).is('stability', null).order('level').order('created_at').limit(400)
-    if (topicId) { q = q.eq('topic_id', topicId); qn = qn.eq('topic_id', topicId) }
-    const [{ data, error }, { data: nw }, { count: learned }] = await Promise.all([
-      q, qn,
+    let qn = supabase.from('flashcards').select('*').eq('suspended', false).is('stability', null).order('level').order('created_at').limit(1000)
+    let ql = supabase.from('flashcards').select('*').eq('suspended', false).not('stability', 'is', null).gt('due', t).order('due').limit(1000)
+    if (topicId) { q = q.eq('topic_id', topicId); qn = qn.eq('topic_id', topicId); ql = ql.eq('topic_id', topicId) }
+    const [{ data, error }, { data: nw }, { data: lt }, { count: learned }] = await Promise.all([
+      q, qn, ql,
       supabase.from('study_reviews').select('id', { count: 'exact', head: true }).eq('user_id', profile.id).is('elapsed_days', null).gte('reviewed_at', `${t}T00:00:00`),
     ])
     if (error) {
       // Sin la migración 26 todavía: el repaso funciona como antes.
-      const { data: old } = await supabase.from('flashcards').select('*').eq('suspended', false).lte('due', t).order('due').limit(1000)
-      setDue(((old ?? []) as Flashcard[]).map((c) => ({ ...c, level: c.level ?? 2 })).filter((c) => !topicId || c.topic_id === topicId))
+      let qo = supabase.from('flashcards').select('*').eq('suspended', false).order('due').limit(2000)
+      if (topicId) qo = qo.eq('topic_id', topicId)
+      const { data: old } = await qo
+      const all = ((old ?? []) as Flashcard[]).map((c) => ({ ...c, level: c.level ?? 2 }))
+      setDue(all.filter((c) => c.due <= t))
+      setLater(all.filter((c) => c.due > t))
       setFresh([])
       return
     }
     setDue((data as Flashcard[]) ?? [])
     setFresh((nw as Flashcard[]) ?? [])
+    setLater((lt as Flashcard[]) ?? [])
     setLearned(learned ?? 0)
   }
   useEffect(() => {
@@ -74,17 +81,28 @@ export default function Review() {
     setParams(next, { replace: true })
   }
   const byPlan = (c: Flashcard, p = plan) => (p === NO_PLAN ? !c.plan_id : !p || c.plan_id === p)
-  // Las nuevas entran hasta el límite diario, primero las del plan y nivel elegidos.
-  const pool = useMemo(() => {
+  // Primero lo que toca hoy y las nuevas dentro del límite diario; si con los filtros elegidos
+  // no queda nada, se estudia por adelantado todo lo demás de inmediato (nunca hay que esperar).
+  const byLevel = (c: Flashcard) => !level || c.level === level
+  const today_ = useMemo(() => {
     if (!due) return null
-    const d = due.filter((c) => byPlan(c))
-    const n = fresh.filter((c) => byPlan(c)).slice(0, newLeft)
-    return [...d, ...n]
+    return [...due.filter((c) => byPlan(c)), ...fresh.filter((c) => byPlan(c)).slice(0, newLeft)]
   }, [due, fresh, newLeft, plan]) // eslint-disable-line react-hooks/exhaustive-deps
-  const countFor = (p: string) => (due ?? []).filter((c) => byPlan(c, p)).length + Math.min(newLeft, fresh.filter((c) => byPlan(c, p)).length)
+  const rest = useMemo(() => {
+    if (!due) return []
+    const extra = fresh.filter((c) => byPlan(c)).slice(newLeft)
+    return [...later.filter((c) => byPlan(c)).sort((a, b) => retrievability(a) - retrievability(b)), ...extra]
+  }, [due, fresh, later, newLeft, plan]) // eslint-disable-line react-hooks/exhaustive-deps
+  const todayCards = (today_ ?? []).filter(byLevel)
+  const ahead = !!today_ && !todayCards.length
+  const cards = ahead ? rest.filter(byLevel) : todayCards
+  const pool = today_ === null ? null : ahead ? rest : today_
+  const countFor = (p: string) => {
+    const d = (due ?? []).filter((c) => byPlan(c, p)).length + Math.min(newLeft, fresh.filter((c) => byPlan(c, p)).length)
+    return d || later.filter((c) => byPlan(c, p)).length + fresh.filter((c) => byPlan(c, p)).length
+  }
   const levelCount = (l: number) => (pool ?? []).filter((c) => !l || c.level === l).length
-  const hasLoose = [...(due ?? []), ...fresh].some((c) => !c.plan_id)
-  const cards = (pool ?? []).filter((c) => !level || c.level === level)
+  const hasLoose = [...(due ?? []), ...fresh, ...later].some((c) => !c.plan_id)
 
   return (
     <>
@@ -128,48 +146,48 @@ export default function Review() {
         {mode === 'cuestionario'
           ? <QuizMode planId={plan && plan !== NO_PLAN ? plan : ''} topicId={topicId} plans={plans} />
           : !pool ? <Skeleton n={1} h={320} />
-          : <CardsMode cards={cards} write={mode === 'escribir'} topicId={topicId} level={level} plan={plan} onDone={loadDue} onGenerate={() => setGen(true)} />}
+          : <CardsMode key={(ahead ? 'a' : 'h') + cards.length} cards={cards} startAhead={ahead} topic={topic} write={mode === 'escribir'} topicId={topicId} level={level} plan={plan} onDone={loadDue} onGenerate={() => setGen(true)} />}
       </div>
       {gen && <GenerateModal topic={topic} onClose={() => setGen(false)} onDone={loadDue} />}
     </>
   )
 }
 
-function CardsMode({ cards, write, topicId, level, plan, onDone, onGenerate }: {
-  cards: Flashcard[]; write: boolean; topicId: string | null; level: number; plan: string; onDone: () => void; onGenerate: () => void
+function CardsMode({ cards, startAhead, topic, write, topicId, level, plan, onDone, onGenerate }: {
+  cards: Flashcard[]; startAhead: boolean; topic: StudyTopic | null; write: boolean; topicId: string | null; level: number; plan: string; onDone: () => void; onGenerate: () => void
 }) {
   const toast = useToast()
-  const [queue, setQueue] = useState<Flashcard[]>(() => sessionOrder(cards))
+  const { profile } = useAuth()
+  const [queue, setQueue] = useState<Flashcard[]>(() => startAhead ? cards : sessionOrder(cards))
   const [shown, setShown] = useState(false)
   const [answer, setAnswer] = useState('')
   const [done, setDone] = useState(0)
-  const [ahead, setAhead] = useState(false)
-  const [upcoming, setUpcoming] = useState<{ due: string; n: number }[]>([])
+  const [ahead, setAhead] = useState(startAhead)
+  const [making, setMaking] = useState('')
 
-  useEffect(() => {
-    let q = supabase.from('flashcards').select('due').eq('suspended', false).gt('due', isoDate(today())).order('due').limit(1000)
-    if (topicId) q = q.eq('topic_id', topicId)
-    q.then(({ data }) => {
-      const m = new Map<string, number>()
-      for (const r of (data ?? []) as { due: string }[]) m.set(r.due, (m.get(r.due) ?? 0) + 1)
-      setUpcoming([...m.entries()].slice(0, 7).map(([due, n]) => ({ due, n })))
-    })
-  }, [topicId])
-
-  /** Sin pendientes: repasa por adelantado las que más pronto se olvidarían, o aprende nuevas. */
-  const studyMore = async (kind: 'adelantar' | 'nuevas') => {
+  /** Al terminar: seguir con todo lo demás del filtro, aunque no toque todavía. */
+  const studyMore = async () => {
     let q = supabase.from('flashcards').select('*').eq('suspended', false)
-    q = kind === 'nuevas' ? q.is('stability', null).order('level').order('created_at') : q.not('stability', 'is', null).gt('due', isoDate(today())).order('due')
     if (topicId) q = q.eq('topic_id', topicId)
     if (level) q = q.eq('level', level)
     if (plan === NO_PLAN) q = q.is('plan_id', null)
     else if (plan) q = q.eq('plan_id', plan)
-    const { data } = await q.limit(kind === 'nuevas' ? 10 : 200)
-    let list = (data as Flashcard[]) ?? []
-    if (kind === 'adelantar') list = list.sort((a, b) => retrievability(a) - retrievability(b)).slice(0, 20)
-    if (!list.length) { toast(kind === 'nuevas' ? 'No hay tarjetas nuevas; genera más' : 'No hay tarjetas para adelantar'); return }
-    setAhead(kind === 'adelantar')
-    setQueue(sessionOrder(list))
+    const { data } = await q.limit(1000)
+    const list = ((data as Flashcard[]) ?? []).sort((a, b) => retrievability(a) - retrievability(b))
+    if (!list.length) return false
+    setAhead(true)
+    setQueue(list)
+    return true
+  }
+
+  /** Sin tarjetas en este filtro: las crea en el momento y empieza. */
+  const makeNow = async () => {
+    if (!profile) return
+    setMaking('Creando tarjetas')
+    const r = await generateCards({ topic, n: 12, level, diagrams: true, plan_id: plan && plan !== NO_PLAN ? plan : null }, setMaking)
+    setMaking('')
+    if ('error' in r && r.error) { toast(r.error); return }
+    if (!(await studyMore())) onDone()
   }
 
   const card = queue[0]
@@ -203,14 +221,20 @@ function CardsMode({ cards, write, topicId, level, plan, onDone, onGenerate }: {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  if (!card) return (
+  if (making) return <div className="thinking"><span />{making}</div>
+  if (!card) return done ? (
     <Empty icon="check">
-      {done ? 'Terminaste lo pendiente por hoy.' : 'No hay tarjetas pendientes aquí por hoy.'}
-      {upcoming.length > 0 && <div className="small" style={{ marginTop: 10 }}>Siguientes: {upcoming.map((u) => `${new Date(u.due + 'T12:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric' })} (${u.n})`).join(', ')}</div>}
+      Repasaste {done}.
       <div className="row wrap" style={{ marginTop: 14, justifyContent: 'center' }}>
-        <button className="btn primary" onClick={() => studyMore('adelantar')}><Icon name="refresh" />Repasar por adelantado</button>
-        <button className="btn ghost" onClick={() => studyMore('nuevas')}><Icon name="cards" />10 tarjetas nuevas más</button>
-        <button className="btn ghost" onClick={onGenerate}><Icon name="plus" />Generar tarjetas</button>
+        <button className="btn primary" onClick={() => studyMore()}><Icon name="refresh" />Seguir estudiando</button>
+        <button className="btn ghost" onClick={topic ? makeNow : onGenerate}><Icon name="plus" />Más tarjetas</button>
+      </div>
+    </Empty>
+  ) : (
+    <Empty icon="cards">
+      {topic ? `Aún no tienes tarjetas de ${topic.title}.` : 'Aún no tienes tarjetas aquí.'}
+      <div className="row wrap" style={{ marginTop: 14, justifyContent: 'center' }}>
+        <button className="btn primary" onClick={topic ? makeNow : onGenerate}><Icon name="plus" />Crear tarjetas y empezar</button>
       </div>
     </Empty>
   )

@@ -12,7 +12,8 @@ import { Empty, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import MotivationPanel from '../../components/study/Motivation'
 import QuickStudy from '../../components/study/QuickStudy'
-import { RequestPlanModal, SharesPanel } from '../../components/study/PlanShare'
+import TopicBox from '../../components/study/TopicBox'
+import { RequestPlanModal, SendPlanModal, SharesPanel } from '../../components/study/PlanShare'
 
 export default function StudyHome() {
   const { profile } = useAuth()
@@ -26,6 +27,8 @@ export default function StudyHome() {
   const [progress, setProg] = useState<Map<string, TopicStatus>>(new Map())
   const [asking, setAsking] = useState(false)
   const [shareKey, setShareKey] = useState(0)
+  const [sharing, setSharing] = useState(false)
+  const [sharePlan, setSharePlan] = useState<StudyPlan | null>(null)
 
   const load = async () => {
     if (!profile) return
@@ -60,15 +63,17 @@ export default function StudyHome() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Estudio</div>
-          <h1>Programa de estudio</h1>
+          <h1>Estudio</h1>
         </div>
         <div className="row wrap">
-          <Link to="/estudio/sistemas" className="btn ghost"><Icon name="compass" />Por sistemas</Link>
+          <button className="btn ghost" onClick={() => setCreating(true)}><Icon name="plus" />Generar plan de estudio</button>
+          <button className="btn ghost" disabled={!plans?.some((p) => p.user_id === profile?.id)} onClick={() => setSharing(true)}><Icon name="send" />Compartir plan</button>
           <button className="btn ghost" onClick={() => setAsking(true)}><Icon name="users" />Pedir un plan</button>
-          <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />Nuevo plan</button>
+          <Link to="/estudio/sistemas" className="btn ghost"><Icon name="compass" />Por sistemas</Link>
         </div>
       </div>
 
+      <TopicBox />
       <QuickStudy />
       <MotivationPanel />
 
@@ -148,6 +153,16 @@ export default function StudyHome() {
       </section>
 
       {creating && <NewPlan onClose={() => setCreating(false)} />}
+      {sharing && (
+        <Modal title="Compartir plan" onClose={() => setSharing(false)}>
+          <div className="stack" style={{ gap: 8 }}>
+            {(plans ?? []).filter((p) => p.user_id === profile?.id).map((p) => (
+              <button key={p.id} className="btn ghost" style={{ justifyContent: 'flex-start' }} onClick={() => { setSharing(false); setSharePlan(p) }}><Icon name="book" />{p.title}</button>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {sharePlan && <SendPlanModal plan={sharePlan} onClose={() => setSharePlan(null)} />}
       {asking && <RequestPlanModal onClose={() => setAsking(false)} onDone={() => setShareKey((k) => k + 1)} />}
     </>
   )

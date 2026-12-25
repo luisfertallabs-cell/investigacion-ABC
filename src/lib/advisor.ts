@@ -27,12 +27,12 @@ export function askAdvisor(
 
 /** Llama a una Edge Function que responde con SSE. */
 export async function streamFunction(
-  fn: 'asesor' | 'notas',
+  fn: 'asesor' | 'notas' | 'ia',
   body: unknown,
   onEvent: (e: AdvisorEvent) => void,
   signal?: AbortSignal,
 ) {
-  const label = fn === 'asesor' ? 'El asesor' : 'El asistente de notas'
+  const label = fn === 'asesor' ? 'El asesor' : fn === 'ia' ? 'La IA' : 'El asistente de notas'
   const { data } = await supabase.auth.getSession()
   const token = data.session?.access_token
   let res: Response

@@ -25,8 +25,9 @@ type Suggestion = { title: string; why: string; ref: Record<string, unknown> }
  * cuestionario o guía de un tema del plan o de un tema escrito al momento, con las fuentes
  * que se elijan y las referencias confiables que SARA proponga.
  */
-export default function GenerateModal({ topic: fixed, source, initial = 'tarjetas', onClose, onDone }: {
+export default function GenerateModal({ topic: fixed, source, initial = 'tarjetas', initialTopic = '', onClose, onDone }: {
   topic?: StudyTopic | null
+  initialTopic?: string
   source?: StudySource | null
   initial?: GenKind
   onClose: () => void
@@ -39,7 +40,7 @@ export default function GenerateModal({ topic: fixed, source, initial = 'tarjeta
   const [topics, setTopics] = useState<StudyTopic[]>([])
   const [sources, setSources] = useState<StudySource[]>([])
   const [topic, setTopic] = useState<StudyTopic | null>(fixed ?? null)
-  const [typed, setTyped] = useState('')
+  const [typed, setTyped] = useState(initialTopic)
   const [picked, setPicked] = useState<Set<string>>(() => new Set(source ? [source.id] : []))
   const [level, setLevel] = useState(0)
   const [n, setN] = useState(initial === 'cuestionario' ? 10 : 20)

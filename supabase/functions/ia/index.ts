@@ -19,8 +19,10 @@
 //   reading_prepare prepara una lectura guiada: preguntas de comprensión, lectura crítica y aplicación
 //   exam_bank   banco de preguntas de un examen por objetivos (por lotes; lo guarda en exam_questions)
 //   reading_ask   responde una duda de una lectura citando la página y la sección
+//   brief       repaso rápido de un tema en flujo SSE (anatomía, fisiopatología, manejo, técnica, perlas)
+//   topic_plan  plan de estudio de un tema: subtemas en orden con el día sugerido
 //
-// Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
+// Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL, IA_FAST_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
 //
 // Límites de Supabase: cada llamada tiene un tope de tiempo (150 s en el plan Free, 400 s en
 // los de pago) y de CPU. Por eso la respuesta se envía como flujo con espacios cada 10 s (evita
@@ -31,6 +33,8 @@ import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
 const MODEL = Deno.env.get('IA_MODEL') ?? 'claude-opus-5-5'
+// Modelo rápido para lo que se pide al momento (repaso rápido, tarjetas, cuestionarios y plan de un tema).
+const FAST = Deno.env.get('IA_FAST_MODEL') ?? 'claude-sonnet-5-6'
 const DAILY_LIMIT = Number(Deno.env.get('IA_DAILY_LIMIT') ?? '150')
 const MAX_PDF = 22_000_000 // caracteres base64 (unos 16 MB)
 const TIMEOUT_MS = Math.max(30, Number(Deno.env.get('IA_TIMEOUT_SECONDS') ?? '140')) * 1000
@@ -66,10 +70,14 @@ const REF = obj({
 
 const SCHEMAS: Record<string, Schema> = {
   plan: obj({ topics: { type: 'array', items: obj({ month: str, title: str }) } }),
+  topic_plan: obj({
+    summary: str,
+    subtopics: { type: 'array', items: obj({ title: str, summary: str, day: { type: 'integer' } }) },
+  }),
   plan_detail: obj({
     topics: { type: 'array', items: obj({ title: str, summary: str, subtopics: { type: 'array', items: obj({ title: str, summary: str }) } }) },
   }),
-  cards: obj({ cards: { type: 'array', items: obj({ front: str, back: str, source: str, level: { type: 'integer', enum: [1, 2, 3, 4] }, diagram: str }) } }),
+  cards: obj({ cards: { type: 'array', items: obj({ front: str, back: str, source: str, level: { type: 'integer' }, diagram: str }) } }),
   quiz: obj({
     title: str,
     questions: {
@@ -176,6 +184,10 @@ Verificas fuentes de estudio que un residente sube a su plan (libros, capítulos
 status verificada: la obra existe, es académica y su contenido es correcto. parcial: existe pero hay una edición más reciente, partes obsoletas o no se pudo confirmar algún dato (explícalo). dudosa: no se pudo confirmar que exista, no es una fuente académica confiable o su contenido contradice la evidencia; esas fuentes no se usarán para generar material. note: dos a cuatro oraciones con lo que encontraste y en qué te basaste; url: la página que confirma la obra (vacío si no hay). Deja vacío lo que no sepas; no inventes datos. Entrega con la herramienta entregar.`,
   plan: `${BASE}
 Conviertes un programa académico anual (temario de residencia o curso) en un plan de estudio mensual. Respeta el orden y los meses del programa si los indica; si no, distribuye los temas de forma equilibrada entre los meses disponibles, con temas troncales primero. En este paso entrega solo el mes (formato AAAA-MM) y el título de cada tema, en orden; los resúmenes y subtemas se piden después.`,
+  topic_plan: `${BASE}
+Armas el plan de estudio de un tema de cirugía para un residente, en el orden en que conviene estudiarlo: de 5 a 10 subtemas concretos (anatomía quirúrgica, fisiopatología, presentación y diagnóstico, clasificaciones y escalas, tratamiento médico, indicaciones y técnica quirúrgica, complicaciones, seguimiento, evidencia y guías recientes, según aplique). Cada subtema con un resumen de una o dos líneas de lo que hay que dominar y el día sugerido (day, desde 1) para estudiarlo en los días indicados. summary resume en dos líneas qué se espera saber del tema. Si hay fragmentos de las fuentes del usuario, apóyate en ellos.`,
+  brief: `${BASE}
+Eres el profesor que un residente de cirugía consulta minutos antes de entrar a quirófano o a una sesión. Con el tema que pide, entrega de inmediato lo esencial, en markdown, en viñetas cortas y concretas (sin párrafos largos ni introducciones), con estos apartados según apliquen: Anatomía quirúrgica (relaciones, irrigación, variantes y estructuras en riesgo), Fisiopatología, Presentación y diagnóstico (con estudios y hallazgos clave), Clasificaciones y escalas, Tratamiento (indicaciones médicas y quirúrgicas, tiempos), Técnica quirúrgica paso a paso (pasos críticos y vista crítica de seguridad cuando aplique), Complicaciones y cómo evitarlas, Perlas y lo que suele preguntar el adscrito. Usa cifras, dosis y criterios exactos solo si estás seguro. Agrega un diagrama en un bloque \`\`\`mermaid cuando aclare (algoritmo o clasificación): empieza con "flowchart TD" o "flowchart LR", máximo 12 nodos con id corto y texto entre comillas de 2 a 8 palabras, sin estilos, click, enlaces ni HTML. Si recibes fragmentos de las fuentes del usuario, úsalos primero y cítalos como [F1], [F2]. Termina con una línea "Fuentes:" con las guías o textos de referencia que sustentan lo dicho (sociedad o autor, título breve y año) solo si los conoces con certeza; nunca inventes referencias ni páginas. Si piden un enfoque, priorízalo. Responde en español de México.`,
   plan_detail: `${BASE}
 Recibes un programa académico y una lista de temas ya asignados a meses. Para cada tema de la lista, en el mismo orden y con el mismo título, escribe un resumen de una o dos líneas con lo que se espera dominar y de 2 a 8 subtemas concretos, cada uno con un resumen de una línea. Básate en el programa.`,
   guide: `${BASE}
@@ -268,8 +280,22 @@ class TimeoutError extends Error {}
 
 // Lee la respuesta del modelo evento por evento. No usa el ayudante de flujo del SDK porque
 // reconstruye el JSON parcial de cada herramienta en cada fragmento, lo que gasta CPU de más.
+/** Abre el flujo; si el modelo rápido no está disponible en la cuenta, repite con el principal. */
+async function open(ai: AI, params: Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>) {
+  try {
+    return await ai.client.messages.create({ ...params, stream: true }, { signal: ai.signal })
+  } catch (err) {
+    const status = (err as { status?: number }).status
+    if (params.model !== MODEL && (status === 404 || status === 400)) {
+      console.error('Modelo rápido no disponible, se usa el principal', err)
+      return await ai.client.messages.create({ ...params, model: MODEL, stream: true }, { signal: ai.signal })
+    }
+    throw err
+  }
+}
+
 async function call(ai: AI, params: Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>) {
-  const stream = await ai.client.messages.create({ ...params, stream: true }, { signal: ai.signal })
+  const stream = await open(ai, params)
   const blocks: Block[] = []
   const inputs: string[] = []
   let stop: string | null = null
@@ -297,9 +323,9 @@ async function call(ai: AI, params: Omit<Anthropic.MessageCreateParamsStreaming,
   return { content: blocks.filter(Boolean), stop }
 }
 
-async function structured(ai: AI, action: string, content: Content, maxTokens = 16000, effort: 'low' | 'medium' | 'high' = 'medium') {
+async function structured(ai: AI, action: string, content: Content, maxTokens = 16000, effort: 'low' | 'medium' | 'high' = 'medium', model = MODEL) {
   const msg = await call(ai, {
-    model: MODEL,
+    model,
     max_tokens: maxTokens,
     thinking: { type: 'adaptive' },
     output_config: { effort, format: { type: 'json_schema', schema: SCHEMAS[action] } },
@@ -377,7 +403,56 @@ function respond(ctl: AbortController, work: () => Promise<Json>) {
   return new Response(body, { status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 }
 
+// Repaso rápido: responde en flujo (SSE) para que el texto empiece a salir en segundos.
+function brief(ai: AI, ctl: AbortController, db: SupabaseClient, body: Json) {
+  const enc = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const send = (ev: Json) => { try { c.enqueue(enc.encode(`data: ${JSON.stringify(ev)}\n\n`)) } catch { /* cerrado */ } }
+      const timer = setTimeout(() => ctl.abort(new TimeoutError()), TIMEOUT_MS)
+      try {
+        let topic = s(body.topic, 300).trim()
+        let ctxText = ''
+        if (body.topic_id) {
+          const ctx = await topicContext(db, s(body.topic_id, 40))
+          topic = ctx.topic.title
+          ctxText = ctx.text
+        } else if (topic) {
+          ctxText = await searchChunks(db, topic, null, 8)
+        }
+        if (topic.length < 2) throw new UserError('Escribe el tema')
+        const extra = await chosenSources(db, body.source_ids, topic, 40000)
+        const focus = s(body.focus, 500)
+        const content = [`Tema: ${topic}`, focus ? `Enfoque: ${focus}` : '', ctxText, extra].filter(Boolean).join('\n\n')
+        const res = await open(ai, {
+          model: FAST,
+          max_tokens: 6000,
+          output_config: { effort: 'low' },
+          system: [{ type: 'text', text: SYSTEM.brief, cache_control: { type: 'ephemeral' } }],
+          messages: [{ role: 'user', content }],
+        } as Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>)
+        for await (const ev of res) {
+          if (ev.type === 'content_block_delta') {
+            const d = ev.delta as unknown as Record<string, unknown>
+            if (d.type === 'text_delta') send({ type: 'delta', text: String(d.text) })
+          } else if (ev.type === 'message_delta' && ev.delta.stop_reason === 'refusal') {
+            throw new UserError('No se pudo procesar esa solicitud.')
+          }
+        }
+        send({ type: 'done' })
+      } catch (err) {
+        send({ type: 'error', message: errorMessage(err) })
+      }
+      clearTimeout(timer)
+      c.close()
+    },
+  })
+  return new Response(stream, { status: 200, headers: { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } })
+}
+
 // Contexto de estudio ---------------------------------------------------------------
+
+const LOOSE_PLANS = ['Temas de repaso', 'Temas por sistemas']
 
 async function topicContext(db: SupabaseClient, topicId: string) {
   const { data: t } = await db.from('study_topics').select('id,title,summary,guide,month,plan_id,parent_id').eq('id', topicId).maybeSingle()
@@ -387,8 +462,10 @@ async function topicContext(db: SupabaseClient, topicId: string) {
     db.from('study_topics').select('title,summary').eq('parent_id', t.id).order('position'),
   ])
   const query = [t.title, t.summary, ...(subs ?? []).map((s) => s.title)].join(' ')
+  // Los planes personales de temas sueltos usan todas las fuentes del residente.
+  const loose = LOOSE_PLANS.includes(String(plan?.title ?? ''))
   const [chunks, { data: refs }] = await Promise.all([
-    searchChunks(db, query, t.plan_id, 10, t.parent_id ?? t.id),
+    searchChunks(db, query, loose ? null : t.plan_id, 10, t.parent_id ?? t.id),
     db.from('refs').select('title,authors,container,year,kind').eq('topic_id', t.id).order('position').limit(30),
   ])
   const refList = (refs ?? []).map((r, i) => {
@@ -398,6 +475,7 @@ async function topicContext(db: SupabaseClient, topicId: string) {
   })
   return {
     topic: t,
+    hasMaterial: !!(chunks || (refs ?? []).length || t.guide),
     text: [
       `Programa: ${plan?.title ?? ''}`,
       `Tema: ${t.title}${t.month ? ` (mes ${String(t.month).slice(0, 7)})` : ''}`,
@@ -498,6 +576,8 @@ Deno.serve(async (req) => {
   const ai: AI = { client, signal: ctl.signal }
   const today = new Date().toISOString().slice(0, 10)
 
+  if (action === 'brief') return brief(ai, ctl, db, body)
+
   return respond(ctl, async () => {
     switch (action) {
       case 'plan': {
@@ -527,17 +607,29 @@ Deno.serve(async (req) => {
         const extra = await chosenSources(db, body.source_ids, ctx.topic.title, 60000)
         return (await withSearch(ai, 'guide', `${ctx.text}${extra}\n\nEscribe la guía de estudio de este tema. Fecha de hoy ${today}.`))
       }
+      case 'topic_plan': {
+        const ctx = await topicContext(db, s(body.topic_id, 40))
+        const days = clampInt(body.days, 1, 60, 7)
+        const focus = s(body.focus, 500)
+        return await structured(ai, 'topic_plan', `${ctx.text}\n\nArma el plan de estudio de este tema para ${days} días.${focus ? ` Enfoque: ${focus}` : ''}`, 8000, 'low', FAST)
+      }
       case 'cards': {
         const n = clampInt(body.n, 3, 30, 12)
         const level = clampInt(body.level, 0, 4, 0)
         const parts: string[] = []
         const sourceIds = [...new Set([...(Array.isArray(body.source_ids) ? body.source_ids : []), body.source_id].filter(Boolean).map((x) => s(x, 40)))].slice(0, 8)
         let topicTitle = s(body.topic_title, 300).trim()
+        let material = false
         if (body.topic_id) {
           const ctx = await topicContext(db, s(body.topic_id, 40))
           parts.push(ctx.text)
           topicTitle = ctx.topic.title
-        } else if (topicTitle) parts.push(`Tema: ${topicTitle}`)
+          material = ctx.hasMaterial
+        } else if (topicTitle) {
+          parts.push(`Tema: ${topicTitle}`)
+          const chunks = await searchChunks(db, topicTitle, null, 8)
+          if (chunks) { parts.push(chunks); material = true }
+        }
         const from = clampInt(body.from, 1, 100000, 0) || undefined
         const to = clampInt(body.to, 1, 100000, 0) || undefined
         const share = Math.floor(90000 / Math.max(1, sourceIds.length))
@@ -549,18 +641,21 @@ Deno.serve(async (req) => {
         }
         const free = s(body.text, 60000).trim()
         if (free) parts.push(free)
-        if (topicTitle && !sourceIds.length && !free && !body.topic_id) parts.push('No hay fuentes: usa solo conocimiento consolidado de guías internacionales vigentes y textos de referencia, y en source cita la guía o el texto con su año solo si estás seguro.')
+        if (topicTitle && !sourceIds.length && !free && !material) parts.push('No hay fuentes: usa solo conocimiento consolidado de guías internacionales vigentes y textos de referencia, y en source cita la guía o el texto con su año solo si estás seguro.')
         if (parts.join('').trim().length < 40) throw new UserError('Falta material para crear tarjetas: elige un tema o una fuente con texto.')
         const focus = s(body.focus, 500)
         const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 80).map((x) => `- ${s(x, 200)}`).join('\n')
+        const part = clampInt(body.part, 0, 10, 0)
+        const partsN = clampInt(body.parts, 0, 10, 0)
         const ask = [
           `Crea ${n} tarjetas.`,
+          part && partsN > 1 ? `Esta es la parte ${part} de ${partsN}: divide el tema en ${partsN} bloques en orden (anatomía y fisiopatología, diagnóstico y clasificación, tratamiento y técnica, complicaciones y seguimiento, según convenga) y cubre solo el bloque ${part}.` : '',
           level ? `Todas de nivel ${level}.` : 'Mezcla los cuatro niveles.',
           body.diagrams === false ? 'No incluyas diagramas (diagram vacío).' : 'Incluye diagrama en las tarjetas donde un esquema ayude a recordar.',
           focus ? `Enfócate en: ${focus}` : '',
           avoid ? `Ya tiene estas tarjetas, no las repitas:\n${avoid}` : '',
         ].filter(Boolean).join(' ')
-        return (await structured(ai, 'cards', `${parts.join('\n\n').slice(0, 150000)}\n\n${ask}`, 16000, 'low'))
+        return (await structured(ai, 'cards', `${parts.join('\n\n').slice(0, 150000)}\n\n${ask}`, 16000, 'low', FAST))
       }
       case 'quiz': {
         const ids = (Array.isArray(body.topic_ids) ? body.topic_ids : []).slice(0, 12).map((x) => s(x, 40))
@@ -578,7 +673,8 @@ Deno.serve(async (req) => {
         const open = clampInt(body.n_open, 0, 15, 2)
         if (!mcq && !open) throw new UserError('Indica cuántas preguntas')
         const kind = s(body.kind, 20) === 'mensual' ? 'examen mensual de consolidación' : s(body.kind, 20) === 'final' ? 'examen final' : 'práctica'
-        return (await structured(ai, 'quiz', `${parts.join('\n\n')}\n\nCrea una ${kind} con ${mcq} preguntas de opción múltiple y ${open} preguntas abiertas.`, 32000))
+        const quick = kind === 'práctica' && mcq + open <= 20
+        return (await structured(ai, 'quiz', `${parts.join('\n\n')}\n\nCrea una ${kind} con ${mcq} preguntas de opción múltiple y ${open} preguntas abiertas.`, 32000, quick ? 'low' : 'medium', quick ? FAST : MODEL))
       }
       case 'grade': {
         const items = (Array.isArray(body.items) ? body.items : []).slice(0, 20) as Json[]

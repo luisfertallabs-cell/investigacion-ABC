@@ -14,7 +14,7 @@ name: Desplegar IA en Supabase
 #   OWNER_EMAIL            correo del dueño de la plataforma, que recibe y autoriza esos códigos
 #
 # Variables opcionales (pestaña Variables, no Secrets): ADVISOR_MODEL, ADVISOR_DAILY_LIMIT,
-# NOTES_MODEL, NOTES_DAILY_LIMIT, GUIDE_MODEL, GUIDE_DAILY_LIMIT, IA_MODEL, IA_DAILY_LIMIT,
+# NOTES_MODEL, NOTES_DAILY_LIMIT, GUIDE_MODEL, GUIDE_DAILY_LIMIT, IA_MODEL, IA_FAST_MODEL, IA_DAILY_LIMIT,
 # IA_TIMEOUT_SECONDS (140 por omisión; con un plan de pago de Supabase se puede subir a 380),
 # RESEND_FROM (remitente verificado en Resend; por omisión SARA <onboarding@resend.dev>) y
 # SITE_URL (enlace al sitio en el correo de autorización).
@@ -108,6 +108,7 @@ jobs:
           GUIDE_MODEL: ${{ vars.GUIDE_MODEL }}
           GUIDE_DAILY_LIMIT: ${{ vars.GUIDE_DAILY_LIMIT }}
           IA_MODEL: ${{ vars.IA_MODEL }}
+          IA_FAST_MODEL: ${{ vars.IA_FAST_MODEL }}
           IA_DAILY_LIMIT: ${{ vars.IA_DAILY_LIMIT }}
           IA_TIMEOUT_SECONDS: ${{ vars.IA_TIMEOUT_SECONDS }}
           RESEND_FROM: ${{ vars.RESEND_FROM }}
@@ -116,7 +117,7 @@ jobs:
           f="$RUNNER_TEMP/supabase-secrets.env"
           umask 077
           echo "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY" > "$f"
-          for v in ADVISOR_MODEL ADVISOR_DAILY_LIMIT NOTES_MODEL NOTES_DAILY_LIMIT GUIDE_MODEL GUIDE_DAILY_LIMIT IA_MODEL IA_DAILY_LIMIT IA_TIMEOUT_SECONDS RESEND_API_KEY OWNER_EMAIL RESEND_FROM SITE_URL; do
+          for v in ADVISOR_MODEL ADVISOR_DAILY_LIMIT NOTES_MODEL NOTES_DAILY_LIMIT GUIDE_MODEL GUIDE_DAILY_LIMIT IA_MODEL IA_FAST_MODEL IA_DAILY_LIMIT IA_TIMEOUT_SECONDS RESEND_API_KEY OWNER_EMAIL RESEND_FROM SITE_URL; do
             val="${!v}"
             [ -n "$val" ] && echo "$v=$val" >> "$f"
           done

@@ -148,13 +148,16 @@ export interface CardRequest {
   diagrams?: boolean
   focus?: string
   plan_id?: string | null
+  /** Texto propio (por ejemplo un repaso rápido) del que salen las tarjetas. */
+  text?: string
 }
 
 type AICard = { front: string; back: string; source: string; level: number; diagram: string }
 
 /**
- * Pide tarjetas a la IA por lotes de hasta 12 (cada llamada termina rápido y ninguna pasa el
- * límite de tiempo), evita repetir las que ya existen del mismo tema y las guarda en el mazo.
+ * Pide tarjetas a la IA por lotes de hasta 12, tres a la vez, cada lote sobre un bloque
+ * distinto del tema (así no se repiten y todo termina en poco tiempo), y las guarda en el mazo.
+ * Si falta la migración 26 guarda sin nivel ni diagrama.
  */
 export async function generateCards(args: CardRequest, onStatus: (text: string) => void = () => {}) {
   const size = 12
@@ -167,27 +170,42 @@ export async function generateCards(args: CardRequest, onStatus: (text: string) 
     existing = ((data ?? []) as { front: string }[]).map((c) => c.front)
   }
   let saved = 0
+  let done = 0
   let lastError = ''
-  for (let i = 0; i < batches.length; i++) {
-    onStatus(batches.length > 1 ? `Creando tarjetas, parte ${i + 1} de ${batches.length}` : 'Creando tarjetas')
+  let legacy = false
+  const save = async (rows: Record<string, unknown>[]) => {
+    if (!legacy) {
+      const { error } = await supabase.from('flashcards').insert(rows)
+      if (!error) return ''
+      if (!/level|diagram|source_id|column|schema cache/i.test(error.message)) return error.message
+      legacy = true
+    }
+    const { error } = await supabase.from('flashcards').insert(rows.map(({ level: _l, diagram: _d, source_id: _s, ...r }) => r))
+    return error?.message ?? ''
+  }
+  const run = async (i: number) => {
     const r = await ia<{ cards: AICard[] }>('cards', {
-      topic_id: args.topic?.id, topic_title: args.topic_title, source_ids: sources, from: args.from, to: args.to,
+      topic_id: args.topic?.id, topic_title: args.topic ? undefined : args.topic_title, source_ids: sources, from: args.from, to: args.to,
       n: batches[i], level: args.level ?? 0, diagrams: args.diagrams ?? true, focus: args.focus, avoid: existing.slice(0, 80),
+      text: args.text, part: batches.length > 1 ? i + 1 : 0, parts: batches.length > 1 ? batches.length : 0,
     })
-    if (r.error !== undefined) { lastError = r.error; if (!saved) break; continue }
-    const rows = r.data.cards.filter((c) => c.front.trim() && c.back.trim()).map((c) => ({
+    done++
+    onStatus(batches.length > 1 ? `Creando tarjetas, ${done} de ${batches.length} partes listas` : 'Guardando')
+    if (r.error !== undefined) { lastError = r.error; return }
+    const rows = r.data.cards.filter((c) => c.front?.trim() && c.back?.trim()).map((c) => ({
       front: c.front.slice(0, 1000), back: c.back.slice(0, 3000), source: (c.source ?? '').slice(0, 500),
       level: Math.min(4, Math.max(1, Math.round(Number(c.level) || 2))),
-      diagram: cleanDiagram(c.diagram).slice(0, 4000),
+      diagram: cleanDiagram(c.diagram ?? '').slice(0, 4000),
       source_id: sources.length === 1 ? sources[0] : null,
       topic_id: args.topic?.id ?? null, plan_id: args.topic?.plan_id ?? args.plan_id ?? null,
     }))
-    if (!rows.length) continue
-    const { error } = await supabase.from('flashcards').insert(rows)
-    if (error) { lastError = error.message; break }
+    if (!rows.length) return
+    const err = await save(rows)
+    if (err) { lastError = err; return }
     saved += rows.length
-    existing = [...rows.map((c) => c.front), ...existing]
   }
+  onStatus(batches.length > 1 ? `Creando tarjetas, 0 de ${batches.length} partes listas` : 'Creando tarjetas')
+  for (let i = 0; i < batches.length; i += 3) await Promise.all([i, i + 1, i + 2].filter((k) => k < batches.length).map(run))
   if (!saved) return { error: lastError || 'No se crearon tarjetas' }
   return { count: saved, partial: lastError || undefined }
 }

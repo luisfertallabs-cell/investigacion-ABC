@@ -10,6 +10,7 @@ import { DateBox, Deadline, Empty, Skeleton, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
 import MotivationPanel from '../components/study/Motivation'
 import QuickStudy from '../components/study/QuickStudy'
+import TopicBox from '../components/study/TopicBox'
 import { studyItems, type StudyItem } from '../lib/studySchedule'
 import { computeFollowUp, type FollowItem } from '../lib/followup'
 import { loadFollowData } from '../lib/followupData'
@@ -140,7 +141,8 @@ export default function Dashboard() {
             )}
           </div>
 
-          <div style={{ marginTop: 22 }}><QuickStudy compact /></div>
+          <div style={{ marginTop: 22 }}><TopicBox compact /></div>
+          <div><QuickStudy compact /></div>
           <div><MotivationPanel /></div>
 
           {invites.length > 0 && (
