@@ -16,7 +16,7 @@ type Space = 'estudio' | 'investigacion'
 interface Item { to: string; icon: string; label: string; end?: boolean; count?: number }
 
 const STUDY: Item[] = [
-  { to: '/estudio', icon: 'book', label: 'Plan de estudio', end: true },
+  { to: '/estudio', icon: 'book', label: 'Estudio', end: true },
   { to: '/estudio/repaso', icon: 'cards', label: 'Repaso' },
   { to: '/estudio/sistemas', icon: 'compass', label: 'Por sistemas' },
   { to: '/estudio/fuentes', icon: 'layers', label: 'Fuentes' },
