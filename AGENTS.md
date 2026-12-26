@@ -442,13 +442,13 @@ Nunca usar la `service_role` key en el frontend.
 
 Si faltan los secrets, el sitio muestra la pantalla `Setup` y escribe una advertencia en consola sin hacer peticiones. Si los secrets existen pero las migraciones no, muestra "Base de datos pendiente" y también advierte en consola (`warnSetup` en `src/lib/supabase.ts`).
 
-`supabase.yml` (Desplegar IA en Supabase): en push a `main` que toque `supabase/functions/**` o manual. Comprueba la clave contra la API de Anthropic, la guarda con `supabase secrets set` junto con las variables opcionales del repositorio (`ADVISOR_MODEL`, `ADVISOR_DAILY_LIMIT`, `NOTES_*`, `GUIDE_*`, `IA_*`, pestaña Variables), despliega las cinco funciones (`asesor`, `notas`, `guia`, `ia`, `codigo`) con `supabase functions deploy --use-api` (CLI fijada en `supabase@3.6.0`, que usa `--remote=<ref>`; verificación de JWT activa) y comprueba que ninguna responde 404. Si se cambia de versión mayor de la CLI, revisar los flags.
+`supabase.yml` (Desplegar IA en Supabase): en push a `main` que toque `supabase/functions/**` o manual. Comprueba la clave contra la API de Gemini, la guarda con `supabase secrets set` junto con las variables opcionales del repositorio (`ADVISOR_MODEL`, `ADVISOR_DAILY_LIMIT`, `NOTES_*`, `GUIDE_*`, `IA_*`, pestaña Variables), despliega las cinco funciones (`asesor`, `notas`, `guia`, `ia`, `codigo`) con `supabase functions deploy --use-api` (CLI fijada en `supabase@3.6.0`, que usa `--remote=<ref>`; verificación de JWT activa) y comprueba que ninguna responde 404. Si se cambia de versión mayor de la CLI, revisar los flags.
 
 No agregar el workflow de ejemplo de Jekyll que GitHub sugiere al activar Pages: publica el código fuente sin compilar (error 404 en `main.tsx`) y compite con `deploy.yml`.
 
 ### Asesor (Edge Function)
 
-El asesor necesita desplegar `supabase/functions/asesor` y una clave de Anthropic. Sin ellos la app funciona y la pantalla Asesor muestra un aviso. Lo normal es hacerlo con el workflow `supabase.yml` (despliega las cinco funciones y la clave); lo siguiente es la alternativa manual.
+El asesor necesita desplegar `supabase/functions/asesor` y una clave de Gemini (`GEMINI_API_KEY`). Sin ellos la app funciona y la pantalla Asesor muestra un aviso. Lo normal es hacerlo con el workflow `supabase.yml` (despliega las cinco funciones y la clave); lo siguiente es la alternativa manual.
 
 1. Supabase, Edge Functions, Secrets: crear `GEMINI_API_KEY` (aistudio.google.com, Get API key). Opcionales: `ADVISOR_MODEL` (por omisión `gemini-3.8-flash`) y `ADVISOR_DAILY_LIMIT` (mensajes por usuario en 24 horas, por omisión 60).
 2. Desplegar: `supabase functions deploy asesor --project-ref TU_REF` con la CLI de Supabase, o crear la función `asesor` en el editor de Edge Functions del dashboard y pegar `index.ts`. Dejar activa la verificación de JWT.
