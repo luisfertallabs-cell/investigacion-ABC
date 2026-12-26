@@ -32,7 +32,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
-const MODEL = Deno.env.get('IA_MODEL') ?? 'claude-opus-5-5'
+const MODEL = Deno.env.get('IA_MODEL') ?? 'claude-sonnet-5-6'
 // Modelo rápido para lo que se pide al momento (repaso rápido, tarjetas, cuestionarios y plan de un tema).
 const FAST = Deno.env.get('IA_FAST_MODEL') ?? 'claude-sonnet-5-6'
 const DAILY_LIMIT = Number(Deno.env.get('IA_DAILY_LIMIT') ?? '150')
@@ -273,10 +273,32 @@ Transcribe fielmente el texto de cada página del documento o de cada imagen (un
 // Llamadas al modelo -----------------------------------------------------------------
 
 type Content = Anthropic.ContentBlockParam[] | string
-type AI = { client: Anthropic; signal: AbortSignal }
+type Usage = { input: number; output: number; cost: number; model: string }
+type AI = { client: Anthropic; signal: AbortSignal; usage: Usage }
 type Block = Record<string, unknown> & { type: string }
 
 class TimeoutError extends Error {}
+
+// Precio por millón de tokens (USD). Permite estimar el costo real de cada llamada a la IA.
+const PRICES: Record<string, { in: number; out: number }> = {
+  opus: { in: 15, out: 75 },
+  sonnet: { in: 3, out: 15 },
+  haiku: { in: 0.8, out: 4 },
+}
+function priceFor(model: string) {
+  const m = model.toLowerCase()
+  if (m.includes('opus')) return PRICES.opus
+  if (m.includes('haiku')) return PRICES.haiku
+  return PRICES.sonnet
+}
+/** Suma los tokens de una llamada al acumulado de la solicitud y calcula su costo. */
+function addUsage(ai: AI, model: string, input: number, output: number) {
+  const p = priceFor(model)
+  ai.usage.input += input
+  ai.usage.output += output
+  ai.usage.cost += (input / 1e6) * p.in + (output / 1e6) * p.out
+  ai.usage.model = model
+}
 
 // Lee la respuesta del modelo evento por evento. No usa el ayudante de flujo del SDK porque
 // reconstruye el JSON parcial de cada herramienta en cada fragmento, lo que gasta CPU de más.
@@ -299,8 +321,13 @@ async function call(ai: AI, params: Omit<Anthropic.MessageCreateParamsStreaming,
   const blocks: Block[] = []
   const inputs: string[] = []
   let stop: string | null = null
+  let inTok = 0, outTok = 0, usedModel = String(params.model)
   for await (const ev of stream) {
-    if (ev.type === 'content_block_start') {
+    if (ev.type === 'message_start') {
+      const u = (ev.message as unknown as { usage?: Record<string, number>; model?: string }).usage ?? {}
+      usedModel = (ev.message as unknown as { model?: string }).model || usedModel
+      inTok += (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+    } else if (ev.type === 'content_block_start') {
       blocks[ev.index] = { ...(ev.content_block as unknown as Block) }
       inputs[ev.index] = ''
     } else if (ev.type === 'content_block_delta') {
@@ -318,8 +345,11 @@ async function call(ai: AI, params: Omit<Anthropic.MessageCreateParamsStreaming,
       if (inputs[ev.index]) blocks[ev.index].input = JSON.parse(inputs[ev.index])
     } else if (ev.type === 'message_delta') {
       stop = ev.delta.stop_reason
+      const o = (ev as { usage?: { output_tokens?: number } }).usage?.output_tokens
+      if (o) outTok = o // el total acumulado del mensaje
     }
   }
+  addUsage(ai, usedModel, inTok, outTok)
   return { content: blocks.filter(Boolean), stop }
 }
 
@@ -379,14 +409,19 @@ function errorMessage(err: unknown) {
   console.error(err)
   if (err instanceof Anthropic.RateLimitError) return 'El servicio está saturado. Intenta en un minuto.'
   if (err instanceof Anthropic.AuthenticationError) return 'La clave de Anthropic no es válida.'
-  if (err instanceof Anthropic.BadRequestError) return 'El documento o la solicitud no se pudo procesar (revisa tamaño y número de páginas).'
+  if (err instanceof Anthropic.BadRequestError) {
+    // La razón real del rechazo ayuda a corregir; no contiene datos del usuario.
+    const detail = String((err as { error?: { error?: { message?: string } } }).error?.error?.message ?? err.message ?? '').slice(0, 300)
+    if (/too (large|long)|exceeds|maximum|too many/i.test(detail)) return `El material es demasiado grande para una sola solicitud. Elige menos páginas o menos fuentes. (${detail})`
+    return `La IA rechazó la solicitud: ${detail || 'sin detalle'}`
+  }
   if (err instanceof SyntaxError) return 'La respuesta llegó incompleta. Intenta de nuevo.'
   return 'La IA no respondió. Intenta de nuevo.'
 }
 
 // Responde como flujo: espacios cada 10 s mientras trabaja (JSON los ignora al inicio) y al
 // final el JSON del resultado o { error }. Cancela la llamada al modelo antes del tope de Supabase.
-function respond(ctl: AbortController, work: () => Promise<Json>) {
+function respond(ctl: AbortController, work: () => Promise<Json>, finalize?: () => Promise<void>) {
   const enc = new TextEncoder()
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
@@ -396,6 +431,7 @@ function respond(ctl: AbortController, work: () => Promise<Json>) {
       try { out = await work() } catch (err) { out = { error: errorMessage(err) } }
       clearInterval(beat)
       clearTimeout(timer)
+      try { await finalize?.() } catch (e) { console.error('No se registró el uso', e) }
       c.enqueue(enc.encode(JSON.stringify(out)))
       c.close()
     },
@@ -404,7 +440,7 @@ function respond(ctl: AbortController, work: () => Promise<Json>) {
 }
 
 // Repaso rápido: responde en flujo (SSE) para que el texto empiece a salir en segundos.
-function brief(ai: AI, ctl: AbortController, db: SupabaseClient, body: Json) {
+function brief(ai: AI, ctl: AbortController, db: SupabaseClient, body: Json, finalize?: () => Promise<void>) {
   const enc = new TextEncoder()
   const stream = new ReadableStream<Uint8Array>({
     async start(c) {
@@ -431,19 +467,28 @@ function brief(ai: AI, ctl: AbortController, db: SupabaseClient, body: Json) {
           system: [{ type: 'text', text: SYSTEM.brief, cache_control: { type: 'ephemeral' } }],
           messages: [{ role: 'user', content }],
         } as Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>)
+        let inTok = 0, outTok = 0, usedModel = FAST
         for await (const ev of res) {
-          if (ev.type === 'content_block_delta') {
+          if (ev.type === 'message_start') {
+            const u = (ev.message as unknown as { usage?: Record<string, number>; model?: string }).usage ?? {}
+            usedModel = (ev.message as unknown as { model?: string }).model || usedModel
+            inTok += (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+          } else if (ev.type === 'content_block_delta') {
             const d = ev.delta as unknown as Record<string, unknown>
             if (d.type === 'text_delta') send({ type: 'delta', text: String(d.text) })
-          } else if (ev.type === 'message_delta' && ev.delta.stop_reason === 'refusal') {
-            throw new UserError('No se pudo procesar esa solicitud.')
+          } else if (ev.type === 'message_delta') {
+            if (ev.delta.stop_reason === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
+            const o = (ev as { usage?: { output_tokens?: number } }).usage?.output_tokens
+            if (o) outTok = o
           }
         }
+        addUsage(ai, usedModel, inTok, outTok)
         send({ type: 'done' })
       } catch (err) {
         send({ type: 'error', message: errorMessage(err) })
       }
       clearTimeout(timer)
+      try { await finalize?.() } catch (e) { console.error('No se registró el uso', e) }
       c.close()
     },
   })
@@ -569,14 +614,25 @@ Deno.serve(async (req) => {
   const since = new Date(Date.now() - 86400000).toISOString()
   const { count } = await admin.from('ai_usage').select('*', { count: 'exact', head: true }).eq('user_id', user.id).like('fn', 'ia:%').gte('created_at', since)
   if ((count ?? 0) >= DAILY_LIMIT) return json(429, { error: `Alcanzaste el límite de ${DAILY_LIMIT} solicitudes en 24 horas` })
-  await admin.from('ai_usage').insert({ user_id: user.id, fn: `ia:${action}` })
+  const { data: usageRow } = await admin.from('ai_usage').insert({ user_id: user.id, fn: `ia:${action}` }).select('id').single()
+  const usageId = (usageRow as { id?: string } | null)?.id
+  // Guarda los tokens reales y el costo estimado al terminar (panel de administración).
+  const recordUsage = async () => {
+    if (!usageId || !ai.usage.input) return
+    await admin.from('ai_usage').update({
+      model: ai.usage.model,
+      input_tokens: Math.round(ai.usage.input),
+      output_tokens: Math.round(ai.usage.output),
+      cost_usd: Number(ai.usage.cost.toFixed(6)),
+    }).eq('id', usageId)
+  }
 
   const client = new Anthropic({ apiKey, maxRetries: 1 })
   const ctl = new AbortController()
-  const ai: AI = { client, signal: ctl.signal }
+  const ai: AI = { client, signal: ctl.signal, usage: { input: 0, output: 0, cost: 0, model: MODEL } }
   const today = new Date().toISOString().slice(0, 10)
 
-  if (action === 'brief') return brief(ai, ctl, db, body)
+  if (action === 'brief') return brief(ai, ctl, db, body, recordUsage)
 
   return respond(ctl, async () => {
     switch (action) {
@@ -978,5 +1034,5 @@ Deno.serve(async (req) => {
       }
     }
     throw new UserError('Acción no válida')
-  })
+  }, recordUsage)
 })

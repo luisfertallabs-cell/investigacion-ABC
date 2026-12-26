@@ -41,6 +41,7 @@ const ResearchPanel = lazy(() => import('./pages/ResearchPanel'))
 const Readings = lazy(() => import('./pages/Readings'))
 const ReadingView = lazy(() => import('./pages/ReadingView'))
 const ExamView = lazy(() => import('./pages/ExamView'))
+const AdminUsers = lazy(() => import('./pages/AdminUsers'))
 import { PresenceProvider } from './lib/presence'
 import { AssistantProvider } from './lib/assistant'
 import { NotificationsProvider } from './lib/notifications'
@@ -48,7 +49,7 @@ import { StudyTimerProvider } from './lib/studyTime'
 import Badger from './components/Badger'
 
 export default function App() {
-  const { session, profile, loading, dbReady, recovering, isCoordinator } = useAuth()
+  const { session, profile, loading, dbReady, recovering, isCoordinator, isAdmin } = useAuth()
   const location = useLocation()
 
   if (!isConfigured) return <Setup />
@@ -92,6 +93,7 @@ export default function App() {
         <Route path="/congresos" element={<Congresses />} />
         <Route path="/perfil" element={<Profile />} />
         <Route path="/equipo" element={isCoordinator ? <Team /> : <Navigate to="/" />} />
+        <Route path="/admin" element={isAdmin ? <AdminUsers /> : <Navigate to="/" />} />
         <Route path="/estudio" element={<StudyHome />} />
         <Route path="/estudio/plan/:id" element={<PlanView />} />
         <Route path="/estudio/tema/:id" element={<TopicView />} />
