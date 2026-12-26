@@ -1,4 +1,4 @@
-export type Role = 'residente' | 'coordinador'
+export type Role = 'residente' | 'coordinador' | 'admin'
 export type Gender = 'femenino' | 'masculino' | 'no_binario' | 'prefiero_no_decir'
 export type ProjectStatus = 'abierto' | 'en_curso' | 'cerrado'
 export type MemberStatus = 'invitado' | 'solicitado' | 'aceptado' | 'rechazado'

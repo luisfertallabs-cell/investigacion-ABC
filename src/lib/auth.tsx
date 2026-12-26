@@ -10,6 +10,7 @@ interface Ctx {
   dbReady: boolean
   recovering: boolean
   isCoordinator: boolean
+  isAdmin: boolean
   specialties: Specialty[]
   specialtyName: (id: number | null | undefined) => string
   refreshProfile: () => Promise<void>
@@ -74,7 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       dbReady,
       recovering,
-      isCoordinator: profile?.role === 'coordinador',
+      // El admin de la plataforma hereda todo lo de coordinación.
+      isCoordinator: profile?.role === 'coordinador' || profile?.role === 'admin',
+      isAdmin: profile?.role === 'admin',
       specialties,
       specialtyName: (id) => (id ? map.get(id) ?? '' : ''),
       refreshProfile: () => loadProfile(session?.user.id),

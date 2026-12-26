@@ -25,7 +25,7 @@ const RESEARCH_PATHS = /^\/(proyectos|seguimiento|tareas|referencias|documentos|
 
 /** Estructura: barra lateral oscura con las dos ventanas (Estudio e Investigación) y lo general. */
 export default function Layout({ children }: { children: ReactNode }) {
-  const { profile, isCoordinator, specialtyName } = useAuth()
+  const { profile, isCoordinator, isAdmin, specialtyName } = useAuth()
   const { unread } = usePresence()
   const { unread: notices } = useNotifications()
   const location = useLocation()
@@ -95,6 +95,12 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
         <button type="button" className="create-btn" onClick={() => setCreating(true)}><span className="fab-dot"><Icon name="plus" /></span>Crear</button>
         <nav className="nav">
+          {isAdmin && (
+            <>
+              <div className="nav-label">Administración</div>
+              <NavLink to="/admin"><Icon name="users" />Usuarios</NavLink>
+            </>
+          )}
           <div className="nav-label">{space === 'estudio' ? 'Estudio' : 'Investigación'}</div>
           {spaceItems.map(link)}
           <div className="nav-label">General</div>
