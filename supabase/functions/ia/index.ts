@@ -32,7 +32,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
-const MODEL = Deno.env.get('IA_MODEL') ?? 'claude-opus-5-5'
+const MODEL = Deno.env.get('IA_MODEL') ?? 'claude-sonnet-5-6'
 // Modelo rápido para lo que se pide al momento (repaso rápido, tarjetas, cuestionarios y plan de un tema).
 const FAST = Deno.env.get('IA_FAST_MODEL') ?? 'claude-sonnet-5-6'
 const DAILY_LIMIT = Number(Deno.env.get('IA_DAILY_LIMIT') ?? '150')

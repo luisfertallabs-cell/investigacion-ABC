@@ -11,7 +11,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
-const MODEL = Deno.env.get('ADVISOR_MODEL') ?? 'claude-opus-5-5'
+const MODEL = Deno.env.get('ADVISOR_MODEL') ?? 'claude-sonnet-5-6'
 const DAILY_LIMIT = Number(Deno.env.get('ADVISOR_DAILY_LIMIT') ?? '60')
 const HISTORY_LIMIT = 40
 

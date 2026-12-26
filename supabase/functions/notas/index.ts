@@ -15,7 +15,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const MODEL = Deno.env.get('NOTES_MODEL') ?? 'claude-opus-5-5'
+const MODEL = Deno.env.get('NOTES_MODEL') ?? 'claude-sonnet-5-6'
 const DAILY_LIMIT = Number(Deno.env.get('NOTES_DAILY_LIMIT') ?? '80')
 const PRIOR_LIMIT = 30
 const MAX_IMAGES = 6
