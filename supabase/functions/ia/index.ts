@@ -1,4 +1,4 @@
-// Edge Function "ia": funciones de estudio, referencias y lectura de documentos con Claude.
+// Edge Function "ia": funciones de estudio, referencias y lectura de documentos con Gemini.
 //
 // Recibe { action, ... } con el JWT del usuario y responde JSON. Acciones:
 //   plan        programa anual (texto) a temas por mes (solo mes y título, respuesta corta)
@@ -22,19 +22,17 @@
 //   brief       repaso rápido de un tema en flujo SSE (anatomía, fisiopatología, manejo, técnica, perlas)
 //   topic_plan  plan de estudio de un tema: subtemas en orden con el día sugerido
 //
-// Secrets: ANTHROPIC_API_KEY (obligatorio), IA_MODEL, IA_FAST_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
+// Secrets: GEMINI_API_KEY (obligatorio, de aistudio.google.com), IA_MODEL, IA_FAST_MODEL, IA_DAILY_LIMIT e IA_TIMEOUT_SECONDS (opcionales).
 //
 // Límites de Supabase: cada llamada tiene un tope de tiempo (150 s en el plan Free, 400 s en
 // los de pago) y de CPU. Por eso la respuesta se envía como flujo con espacios cada 10 s (evita
-// el corte por inactividad), el modelo se lee evento por evento sin reconstruir JSON parcial
-// (poca CPU) y la llamada se cancela antes del tope para devolver un error claro en lugar de 546.
+// el corte por inactividad), el modelo se lee en flujo y la llamada se cancela antes del tope para devolver un error claro en lugar de 546.
 
-import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
-const MODEL = Deno.env.get('IA_MODEL') ?? 'claude-opus-5-5'
+const MODEL = pickModel(Deno.env.get('IA_MODEL'), 'gemini-3.8-flash')
 // Modelo rápido para lo que se pide al momento (repaso rápido, tarjetas, cuestionarios y plan de un tema).
-const FAST = Deno.env.get('IA_FAST_MODEL') ?? 'claude-sonnet-5-6'
+const FAST = pickModel(Deno.env.get('IA_FAST_MODEL'), 'gemini-3.8-flash')
 const DAILY_LIMIT = Number(Deno.env.get('IA_DAILY_LIMIT') ?? '150')
 const MAX_PDF = 22_000_000 // caracteres base64 (unos 16 MB)
 const TIMEOUT_MS = Math.max(30, Number(Deno.env.get('IA_TIMEOUT_SECONDS') ?? '140')) * 1000
@@ -43,6 +41,136 @@ const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+// Cliente mínimo de la API de Gemini (REST, sin SDK) ------------------------------------
+// Va incluido en cada función para que cada index.ts se pueda pegar solo en el dashboard.
+
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
+type GPart = Record<string, unknown>
+type GMsg = { role: 'user' | 'model'; parts: GPart[] }
+type GTurn = {
+  parts: GPart[]
+  text: string
+  calls: { name: string; args: Record<string, unknown>; id?: string }[]
+  finish: string
+  blocked: boolean
+  sources: Map<string, string>
+}
+
+class GeminiError extends Error {
+  constructor(public status: number, public detail: string) { super(`Gemini ${status}: ${detail.slice(0, 500)}`) }
+}
+
+/** Ignora valores de modelo heredados de Claude (variables viejas) y usa el de Gemini. */
+function pickModel(v: string | undefined, fallback: string) { return v && !/^claude/i.test(v.trim()) ? v.trim() : fallback }
+
+/** Gemini acepta JSON Schema, pero no todas las palabras clave: se quitan las que no usa. */
+function gSchema(s: unknown): unknown {
+  if (Array.isArray(s)) return s.map(gSchema)
+  if (!s || typeof s !== 'object') return s
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(s as Record<string, unknown>)) {
+    if (k === 'additionalProperties' || k === 'strict') continue
+    out[k] = gSchema(v)
+  }
+  return out
+}
+
+/** Texto, o una lista de partes (texto, PDF o imágenes en base64). */
+const gText = (text: string): GPart => ({ text })
+const gFile = (mimeType: string, data: string): GPart => ({ inlineData: { mimeType, data } })
+
+/** Une turnos seguidos del mismo rol y empieza siempre con el usuario, como pide la API. */
+function gConvo(msgs: GMsg[]) {
+  const out: GMsg[] = []
+  for (const m of msgs) {
+    if (!m.parts.length) continue
+    const last = out[out.length - 1]
+    if (last && last.role === m.role) last.parts.push(...m.parts)
+    else out.push({ role: m.role, parts: [...m.parts] })
+  }
+  while (out.length && out[0].role !== 'user') out.shift()
+  return out
+}
+
+const BLOCKED = ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY', 'RECITATION']
+
+/**
+ * Llama a Gemini en flujo (SSE) y junta la respuesta. onText recibe cada fragmento de texto
+ * visible y onSearch avisa cuando el modelo busca en Google.
+ */
+async function gemini(
+  key: string,
+  model: string,
+  body: Record<string, unknown>,
+  opts: { signal?: AbortSignal; onText?: (t: string) => void; onSearch?: () => void } = {},
+): Promise<GTurn> {
+  const r = await fetch(`${GEMINI_URL}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: opts.signal,
+  })
+  if (!r.ok || !r.body) throw new GeminiError(r.status, await r.text().catch(() => ''))
+  const turn: GTurn = { parts: [], text: '', calls: [], finish: '', blocked: false, sources: new Map() }
+  let searched = false
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buf = ''
+  const handle = (line: string) => {
+    if (!line.startsWith('data:')) return
+    const raw = line.slice(5).trim()
+    if (!raw || raw === '[DONE]') return
+    const ev = JSON.parse(raw) as Record<string, any>
+    if (ev.promptFeedback?.blockReason) turn.blocked = true
+    const cand = ev.candidates?.[0]
+    if (!cand) return
+    for (const p of (cand.content?.parts ?? []) as GPart[]) {
+      if (p.thought) continue // resumen del razonamiento: no se muestra ni se reenvía
+      turn.parts.push(p)
+      if (typeof p.text === 'string' && p.text) {
+        turn.text += p.text
+        opts.onText?.(p.text)
+      }
+      const fc = p.functionCall as { name?: string; args?: Record<string, unknown>; id?: string } | undefined
+      if (fc?.name) turn.calls.push({ name: fc.name, args: fc.args ?? {}, id: fc.id })
+    }
+    const gm = cand.groundingMetadata
+    if (gm) {
+      if (!searched && (gm.webSearchQueries?.length || gm.groundingChunks?.length)) { searched = true; opts.onSearch?.() }
+      for (const c of (gm.groundingChunks ?? []) as { web?: { uri?: string; title?: string } }[]) {
+        if (c.web?.uri) turn.sources.set(c.web.uri, c.web.title || c.web.uri)
+      }
+    }
+    if (cand.finishReason) {
+      turn.finish = String(cand.finishReason)
+      if (BLOCKED.includes(turn.finish)) turn.blocked = true
+    }
+  }
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += value
+    let i: number
+    while ((i = buf.indexOf('\n')) >= 0) {
+      handle(buf.slice(0, i).replace(/\r$/, ''))
+      buf = buf.slice(i + 1)
+    }
+  }
+  if (buf.trim()) handle(buf.trim())
+  return turn
+}
+
+/** Mensaje claro para el usuario a partir de un error de Gemini. */
+function geminiMessage(err: unknown, what = 'La IA') {
+  if (err instanceof GeminiError) {
+    if (err.status === 429) return `${what} está saturada o se alcanzó la cuota de Gemini. Intenta en un minuto.`
+    if (err.status === 401 || err.status === 403 || /API key|API_KEY/i.test(err.detail)) return 'La clave de Gemini no es válida o no tiene acceso a ese modelo.'
+    if (err.status === 404) return 'El modelo de Gemini configurado no existe. Revisa las variables *_MODEL en Supabase.'
+    if (err.status === 400) return 'La solicitud no se pudo procesar (revisa el tamaño del documento o de las imágenes).'
+    if (err.status >= 500) return `${what} no está disponible por el momento. Intenta de nuevo.`
+  }
+  return ''
 }
 
 type Json = Record<string, unknown>
@@ -178,10 +306,10 @@ const SYSTEM: Record<string, string> = {
   verify_source: `${BASE}
 Verificas fuentes de estudio que un residente sube a su plan (libros, capítulos, guías de práctica clínica, artículos, apuntes o presentaciones). Con el título del archivo y los primeros fragmentos de su texto:
 1. Identifica la obra: título real, autores o sociedad, año, editorial o revista, edición e identificador (ISBN, DOI o PMID) si aparecen.
-2. Busca en la web que exista tal como se presenta (sitio de la editorial, PubMed, la revista o la sociedad que publica la guía) y si hay una edición o versión más reciente.
+2. Busca en Google que exista tal como se presenta (sitio de la editorial, PubMed, la revista o la sociedad que publica la guía) y si hay una edición o versión más reciente.
 3. Revisa que el contenido de los fragmentos sea médicamente correcto y concuerde con la evidencia y las guías vigentes; señala afirmaciones erróneas u obsoletas.
 4. Valora si sirve para el plan de estudio indicado y explica en relevance para qué temas.
-status verificada: la obra existe, es académica y su contenido es correcto. parcial: existe pero hay una edición más reciente, partes obsoletas o no se pudo confirmar algún dato (explícalo). dudosa: no se pudo confirmar que exista, no es una fuente académica confiable o su contenido contradice la evidencia; esas fuentes no se usarán para generar material. note: dos a cuatro oraciones con lo que encontraste y en qué te basaste; url: la página que confirma la obra (vacío si no hay). Deja vacío lo que no sepas; no inventes datos. Entrega con la herramienta entregar.`,
+status verificada: la obra existe, es académica y su contenido es correcto. parcial: existe pero hay una edición más reciente, partes obsoletas o no se pudo confirmar algún dato (explícalo). dudosa: no se pudo confirmar que exista, no es una fuente académica confiable o su contenido contradice la evidencia; esas fuentes no se usarán para generar material. note: dos a cuatro oraciones con lo que encontraste y en qué te basaste; url: la página que confirma la obra (vacío si no hay). Deja vacío lo que no sepas; no inventes datos.`,
   plan: `${BASE}
 Conviertes un programa académico anual (temario de residencia o curso) en un plan de estudio mensual. Respeta el orden y los meses del programa si los indica; si no, distribuye los temas de forma equilibrada entre los meses disponibles, con temas troncales primero. En este paso entrega solo el mes (formato AAAA-MM) y el título de cada tema, en orden; los resúmenes y subtemas se piden después.`,
   topic_plan: `${BASE}
@@ -191,8 +319,8 @@ Eres el profesor que un residente de cirugía consulta minutos antes de entrar a
   plan_detail: `${BASE}
 Recibes un programa académico y una lista de temas ya asignados a meses. Para cada tema de la lista, en el mismo orden y con el mismo título, escribe un resumen de una o dos líneas con lo que se espera dominar y de 2 a 8 subtemas concretos, cada uno con un resumen de una línea. Básate en el programa.`,
   guide: `${BASE}
-Escribes guías de estudio para residentes de cirugía. Busca en la web las guías internacionales y artículos más recientes y relevantes del tema (WSES, SAGES, ERAS, ASCRS, EAES, Tokio, NCCN, ACS, ESMO, AGA y similares; revisiones en revistas quirúrgicas indexadas) y úsalos junto con los fragmentos de las fuentes del usuario.
-La guía en markdown lleva: objetivos de aprendizaje, conceptos clave por subtema, algoritmo de manejo (lista numerada), perlas y errores frecuentes, puntos que suelen preguntarse en el examen, y qué cambió en las guías recientes. Cita en el texto con [n] que corresponda al orden de refs. Usa tablas cuando comparen opciones. Incluye uno o dos diagramas en bloques de código \`\`\`mermaid (por ejemplo el algoritmo de manejo o una clasificación) que sigan estas reglas: empiezan con "flowchart TD" o "flowchart LR"; máximo 14 nodos con id corto y texto entre comillas de 2 a 8 palabras; sin estilos, click, enlaces ni HTML. Al final entrega todo con la herramienta entregar.`,
+Escribes guías de estudio para residentes de cirugía. Busca en Google las guías internacionales y artículos más recientes y relevantes del tema (WSES, SAGES, ERAS, ASCRS, EAES, Tokio, NCCN, ACS, ESMO, AGA y similares; revisiones en revistas quirúrgicas indexadas) y úsalos junto con los fragmentos de las fuentes del usuario.
+La guía en markdown lleva: objetivos de aprendizaje, conceptos clave por subtema, algoritmo de manejo (lista numerada), perlas y errores frecuentes, puntos que suelen preguntarse en el examen, y qué cambió en las guías recientes. Cita en el texto con [n] que corresponda al orden de refs. Usa tablas cuando comparen opciones. Incluye uno o dos diagramas en bloques de código \`\`\`mermaid (por ejemplo el algoritmo de manejo o una clasificación) que sigan estas reglas: empiezan con "flowchart TD" o "flowchart LR"; máximo 14 nodos con id corto y texto entre comillas de 2 a 8 palabras; sin estilos, click, enlaces ni HTML.`,
   cards: `${BASE}
 Creas tarjetas de memoria tipo Anki para repetición espaciada: una idea por tarjeta, pregunta precisa al frente y respuesta breve y completa atrás (máximo tres líneas, puede incluir cifras, criterios o clasificaciones). Prioriza lo que más se pregunta y lo que cambia decisiones clínicas. Evita preguntas de sí o no, tarjetas triviales y repetir las tarjetas que el residente ya tiene. En source anota la fuente de donde sale la tarjeta: título y página del fragmento [F] o la referencia del tema [R] (autor o sociedad, título breve y año). Nunca inventes páginas ni fuentes; si no la sabes, deja source vacío.
 Cada tarjeta lleva level, su dificultad: 1 básico (definiciones, datos y conceptos esenciales), 2 intermedio (clasificaciones, criterios, manejo habitual), 3 avanzado (decisiones clínicas, excepciones, complicaciones), 4 muy difícil (casos tipo examen de certificación, matices de guías, cifras finas, diagnóstico diferencial). Si se pide un nivel, todas las tarjetas son de ese nivel; si se pide mezcla, reparte entre los cuatro.
@@ -205,11 +333,11 @@ Agrega diagram en las preguntas donde un esquema ayude a entender la explicació
 Calificas respuestas abiertas de residentes contra la respuesta modelo y la rúbrica. score va de 0 a 1. La retroalimentación dice qué estuvo bien, qué faltó o estuvo mal, y cómo completarlo, en dos a cuatro oraciones, con tono de profesor exigente y respetuoso. overall resume fortalezas y temas a repasar.
 En citation pon la fuente que respalda la corrección: usa la fuente indicada en la pregunta si existe; si no, una guía o texto de referencia ampliamente reconocido que conozcas con certeza (sociedad o autor, título breve y año). La retroalimentación menciona esa fuente. Nunca inventes páginas, años ni títulos; si no estás seguro, deja citation vacío.`,
   slides: `${BASE}
-Diseñas presentaciones de clase para residentes (sesión académica de 20 a 30 minutos, de 10 a 16 diapositivas). Busca guías y artículos recientes del tema y úsalos junto con las fuentes del usuario. Cada diapositiva tiene título y de 3 a 6 puntos concisos (no oraciones largas), y notas del presentador con lo que se debe decir y la referencia [n]. Incluye diapositiva de objetivos, casos o algoritmo, evidencia reciente, perlas y preguntas de repaso al final. Entrega con la herramienta entregar.`,
+Diseñas presentaciones de clase para residentes (sesión académica de 20 a 30 minutos, de 10 a 16 diapositivas). Busca guías y artículos recientes del tema y úsalos junto con las fuentes del usuario. Cada diapositiva tiene título y de 3 a 6 puntos concisos (no oraciones largas), y notas del presentador con lo que se debe decir y la referencia [n]. Incluye diapositiva de objetivos, casos o algoritmo, evidencia reciente, perlas y preguntas de repaso al final.`,
   refs_search: `${BASE}
-Buscas en la web las referencias más importantes y recientes de un tema: guías internacionales vigentes, consensos, revisiones sistemáticas y artículos clave. Verifica cada referencia en una fuente (PubMed, sitio de la revista o de la sociedad). Prefiere publicaciones de los últimos cinco años salvo clásicos indispensables. Entre 5 y 12 referencias, con por qué leer cada una. Entrega con la herramienta entregar.`,
+Buscas en Google las referencias más importantes y recientes de un tema: guías internacionales vigentes, consensos, revisiones sistemáticas y artículos clave. Verifica cada referencia en una fuente (PubMed, sitio de la revista o de la sociedad). Prefiere publicaciones de los últimos cinco años salvo clásicos indispensables. Entre 5 y 12 referencias, con por qué leer cada una.`,
   ref_format: `${BASE}
-Formateas referencias bibliográficas exactamente en el estilo que exige una revista. Busca en la web las instrucciones para autores de la revista indicada y determina su estilo (Vancouver/ICMJE, AMA, APA, Harvard u otro con sus variantes: número de autores antes de et al., abreviatura NLM de la revista, puntuación, DOI). Si no encuentras la revista, usa Vancouver (ICMJE) y dilo en rules. Formatea cada referencia en el mismo orden recibido, sin numerarla, sin inventar datos faltantes. in_text describe cómo se cita en el texto. source_url es la página de instrucciones que usaste (vacío si no la encontraste). Entrega con la herramienta entregar.`,
+Formateas referencias bibliográficas exactamente en el estilo que exige una revista. Busca en Google las instrucciones para autores de la revista indicada y determina su estilo (Vancouver/ICMJE, AMA, APA, Harvard u otro con sus variantes: número de autores antes de et al., abreviatura NLM de la revista, puntuación, DOI). Si no encuentras la revista, usa Vancouver (ICMJE) y dilo en rules. Formatea cada referencia en el mismo orden recibido, sin numerarla, sin inventar datos faltantes. in_text describe cómo se cita en el texto. source_url es la página de instrucciones que usaste (vacío si no la encontraste).`,
   ref_parse: `${BASE}
 Conviertes referencias bibliográficas escritas en cualquier estilo a datos estructurados. Separa apellidos y nombres o iniciales de cada autor. Deja vacío lo que no aparezca. year con cuatro dígitos.`,
   schedule: `${BASE}
@@ -248,13 +376,13 @@ Revisas la calidad de una clase grabada por un residente de cirugía para sus co
 2. Califica cada criterio de 1 a 10 (10 es excelente) con una justificación breve y concreta:
    cobertura: qué tanto cubre los objetivos.
    precision: errores de contenido o datos desactualizados (cada uno en errors con su minuto, lo que dijo y la corrección).
-   evidencia: respaldo en guías y bibliografía vigentes; busca en la web las guías actuales del tema para comparar y menciona cuáles.
+   evidencia: respaldo en guías y bibliografía vigentes; busca en Google las guías actuales del tema para comparar y menciona cuáles.
    claridad: estructura, orden y ritmo.
    duracion: si la duración es adecuada para el tema y para el horario de la clase.
    tecnica: audio (con las medidas: volumen, silencios, saturación), imagen y legibilidad de las diapositivas en los fotogramas. Si no hay fotogramas, califica solo el audio y dilo.
 3. comments: de 5 a 15 comentarios con minuto (mm:ss) ordenados por tiempo: fortalezas, mejoras, errores o aspectos técnicos, cada uno con una sugerencia accionable.
 4. summary: tres o cuatro oraciones con la impresión general y las tres mejoras principales.
-Usa solo minutos que aparezcan en la transcripción o en los fotogramas. No inventes citas: si mencionas una guía, que sea una que encontraste. Entrega con la herramienta entregar.`,
+Usa solo minutos que aparezcan en la transcripción o en los fotogramas. No inventes citas: si mencionas una guía, que sea una que encontraste.`,
   exam_objectives: `${BASE}
 Preparas el examen de una clase de un programa de residencia de cirugía. Con el tema, el reporte de la clase y su transcripción (si los hay), define de 4 a 6 objetivos de aprendizaje principales, prácticos para un residente de cirugía (qué debe saber decidir o hacer), cada uno en una oración breve. Si hay transcripción, que los objetivos correspondan a lo que se explicó.`,
   exam_questions: `${BASE}
@@ -272,114 +400,85 @@ Transcribe fielmente el texto de cada página del documento o de cada imagen (un
 
 // Llamadas al modelo -----------------------------------------------------------------
 
-type Content = Anthropic.ContentBlockParam[] | string
-type AI = { client: Anthropic; signal: AbortSignal }
-type Block = Record<string, unknown> & { type: string }
+type Content = GPart[] | string
+type AI = { key: string; signal: AbortSignal }
 
 class TimeoutError extends Error {}
 
-// Lee la respuesta del modelo evento por evento. No usa el ayudante de flujo del SDK porque
-// reconstruye el JSON parcial de cada herramienta en cada fragmento, lo que gasta CPU de más.
-/** Abre el flujo; si el modelo rápido no está disponible en la cuenta, repite con el principal. */
-async function open(ai: AI, params: Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>) {
+const THINK = { low: 'low', medium: 'low', high: 'high' } as const
+
+/** Llama a Gemini; si el modelo rápido no está disponible en la cuenta, repite con el principal. */
+async function ask(ai: AI, model: string, body: Record<string, unknown>, onText?: (t: string) => void) {
   try {
-    return await ai.client.messages.create({ ...params, stream: true }, { signal: ai.signal })
+    return await gemini(ai.key, model, body, { signal: ai.signal, onText })
   } catch (err) {
-    const status = (err as { status?: number }).status
-    if (params.model !== MODEL && (status === 404 || status === 400)) {
+    if (model !== MODEL && err instanceof GeminiError && (err.status === 404 || err.status === 400)) {
       console.error('Modelo rápido no disponible, se usa el principal', err)
-      return await ai.client.messages.create({ ...params, model: MODEL, stream: true }, { signal: ai.signal })
+      return await gemini(ai.key, MODEL, body, { signal: ai.signal, onText })
     }
     throw err
   }
 }
 
-async function call(ai: AI, params: Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>) {
-  const stream = await open(ai, params)
-  const blocks: Block[] = []
-  const inputs: string[] = []
-  let stop: string | null = null
-  for await (const ev of stream) {
-    if (ev.type === 'content_block_start') {
-      blocks[ev.index] = { ...(ev.content_block as unknown as Block) }
-      inputs[ev.index] = ''
-    } else if (ev.type === 'content_block_delta') {
-      const b = blocks[ev.index]
-      const d = ev.delta as unknown as Record<string, unknown>
-      if (d.type === 'text_delta') b.text = String(b.text ?? '') + String(d.text)
-      else if (d.type === 'input_json_delta') inputs[ev.index] += String(d.partial_json)
-      else if (d.type === 'thinking_delta') b.thinking = String(b.thinking ?? '') + String(d.thinking)
-      else if (d.type === 'signature_delta') b.signature = d.signature
-      else if (d.type === 'citations_delta') {
-        if (!Array.isArray(b.citations)) b.citations = []
-        ;(b.citations as unknown[]).push(d.citation)
-      }
-    } else if (ev.type === 'content_block_stop') {
-      if (inputs[ev.index]) blocks[ev.index].input = JSON.parse(inputs[ev.index])
-    } else if (ev.type === 'message_delta') {
-      stop = ev.delta.stop_reason
-    }
-  }
-  return { content: blocks.filter(Boolean), stop }
+const parts = (content: Content): GPart[] => (typeof content === 'string' ? [gText(content)] : content)
+const maxOut = (n: number) => Math.min(65536, Math.max(8192, n * 2)) // incluye el razonamiento
+
+function check(turn: GTurn) {
+  if (turn.blocked) throw new UserError('No se pudo procesar esa solicitud.')
+  if (turn.finish === 'MAX_TOKENS') throw new UserError('El resultado fue demasiado largo. Pide menos elementos o un fragmento más corto.')
 }
 
 async function structured(ai: AI, action: string, content: Content, maxTokens = 16000, effort: 'low' | 'medium' | 'high' = 'medium', model = MODEL) {
-  const msg = await call(ai, {
-    model,
-    max_tokens: maxTokens,
-    thinking: { type: 'adaptive' },
-    output_config: { effort, format: { type: 'json_schema', schema: SCHEMAS[action] } },
-    system: [{ type: 'text', text: SYSTEM[action], cache_control: { type: 'ephemeral' } }],
-    messages: [{ role: 'user', content }],
-  } as Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>)
-  if (msg.stop === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
-  if (msg.stop === 'max_tokens') throw new UserError('El resultado fue demasiado largo. Pide menos elementos o un fragmento más corto.')
-  const text = msg.content.filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('')
-  return JSON.parse(text) as Json
+  const turn = await ask(ai, model, {
+    systemInstruction: { parts: [gText(SYSTEM[action])] },
+    contents: [{ role: 'user', parts: parts(content) }],
+    generationConfig: {
+      maxOutputTokens: maxOut(maxTokens),
+      responseMimeType: 'application/json',
+      responseJsonSchema: gSchema(SCHEMAS[action]),
+      thinkingConfig: { thinkingLevel: THINK[effort] },
+    },
+  })
+  check(turn)
+  return JSON.parse(turn.text) as Json
 }
 
-// Con búsqueda web no se puede usar salida estructurada (choca con las citas): el resultado llega por una herramienta estricta.
-async function withSearch(ai: AI, action: string, content: Content, maxUses = 6) {
-  const tools: Anthropic.ToolUnion[] = [
-    { type: 'web_search_20260318', name: 'web_search', max_uses: maxUses },
-    { name: 'entregar', description: 'Entrega el resultado final. Llámala una sola vez, al terminar.', input_schema: DELIVER[action] as Anthropic.Tool.InputSchema, strict: true },
-  ]
-  const messages: Anthropic.MessageParam[] = [{ role: 'user', content }]
-  const cited = new Map<string, string>()
-  for (let round = 0; round < 6; round++) {
-    const msg = await call(ai, {
-      model: MODEL,
-      max_tokens: 32000,
-      thinking: { type: 'adaptive' },
-      output_config: { effort: 'medium' },
-      system: [{ type: 'text', text: SYSTEM[action], cache_control: { type: 'ephemeral' } }],
-      messages,
-      tools,
-    } as Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>)
-    for (const b of msg.content) {
-      if (b.type === 'text' && Array.isArray(b.citations)) for (const c of b.citations) {
-        const cc = c as { url?: string; title?: string }
-        if (cc.url) cited.set(cc.url, cc.title ?? cc.url)
-      }
-    }
-    if (msg.stop === 'refusal') throw new UserError('No se pudo procesar esa solicitud.')
-    const done = msg.content.find((b) => b.type === 'tool_use' && b.name === 'entregar')
-    if (done) return { ...(done.input as Json), cited: [...cited].map(([url, title]) => ({ url, title })) }
-    messages.push({ role: 'assistant', content: msg.content as unknown as Anthropic.ContentBlockParam[] })
-    if (msg.stop !== 'pause_turn') messages.push({ role: 'user', content: 'Entrega ahora el resultado con la herramienta entregar.' })
+// Búsqueda en Google con salida JSON en la misma llamada. Si el modelo no admite las dos
+// cosas juntas, se repite sin búsqueda (el modelo usa lo que sabe con certeza).
+async function withSearch(ai: AI, action: string, content: Content, _maxUses = 6) {
+  const body = (search: boolean) => ({
+    systemInstruction: { parts: [gText(SYSTEM[action] + '\nResponde solo con el JSON pedido.')] },
+    contents: [{ role: 'user', parts: parts(content) }],
+    ...(search ? { tools: [{ googleSearch: {} }] } : {}),
+    generationConfig: {
+      maxOutputTokens: 65536,
+      responseMimeType: 'application/json',
+      responseJsonSchema: gSchema(DELIVER[action]),
+      thinkingConfig: { thinkingLevel: 'low' },
+    },
+  })
+  let turn: GTurn
+  try {
+    turn = await ask(ai, MODEL, body(true))
+  } catch (err) {
+    if (!(err instanceof GeminiError && err.status === 400)) throw err
+    console.error('Sin búsqueda junto con salida JSON', err)
+    turn = await ask(ai, MODEL, body(false))
   }
-  throw new UserError('No se obtuvo un resultado completo. Intenta de nuevo.')
+  check(turn)
+  const out = JSON.parse(turn.text) as Json
+  return { ...out, cited: [...turn.sources].map(([url, title]) => ({ url, title })) }
 }
 
 function errorMessage(err: unknown) {
   if (err instanceof UserError) return err.message
-  if (err instanceof TimeoutError || err instanceof Anthropic.APIUserAbortError) {
+  if (err instanceof TimeoutError || (err instanceof DOMException && err.name === 'AbortError')) {
     return 'La IA tardó más de lo que permite Supabase. Intenta con menos material o menos elementos a la vez.'
   }
   console.error(err)
-  if (err instanceof Anthropic.RateLimitError) return 'El servicio está saturado. Intenta en un minuto.'
-  if (err instanceof Anthropic.AuthenticationError) return 'La clave de Anthropic no es válida.'
-  if (err instanceof Anthropic.BadRequestError) return 'El documento o la solicitud no se pudo procesar (revisa tamaño y número de páginas).'
+  if (err instanceof GeminiError && err.status === 400) return 'El documento o la solicitud no se pudo procesar (revisa tamaño y número de páginas).'
+  const g = geminiMessage(err)
+  if (g) return g
   if (err instanceof SyntaxError) return 'La respuesta llegó incompleta. Intenta de nuevo.'
   return 'La IA no respondió. Intenta de nuevo.'
 }
@@ -424,21 +523,12 @@ function brief(ai: AI, ctl: AbortController, db: SupabaseClient, body: Json) {
         const extra = await chosenSources(db, body.source_ids, topic, 40000)
         const focus = s(body.focus, 500)
         const content = [`Tema: ${topic}`, focus ? `Enfoque: ${focus}` : '', ctxText, extra].filter(Boolean).join('\n\n')
-        const res = await open(ai, {
-          model: FAST,
-          max_tokens: 6000,
-          output_config: { effort: 'low' },
-          system: [{ type: 'text', text: SYSTEM.brief, cache_control: { type: 'ephemeral' } }],
-          messages: [{ role: 'user', content }],
-        } as Omit<Anthropic.MessageCreateParamsStreaming, 'stream'>)
-        for await (const ev of res) {
-          if (ev.type === 'content_block_delta') {
-            const d = ev.delta as unknown as Record<string, unknown>
-            if (d.type === 'text_delta') send({ type: 'delta', text: String(d.text) })
-          } else if (ev.type === 'message_delta' && ev.delta.stop_reason === 'refusal') {
-            throw new UserError('No se pudo procesar esa solicitud.')
-          }
-        }
+        const turn = await ask(ai, FAST, {
+          systemInstruction: { parts: [gText(SYSTEM.brief)] },
+          contents: [{ role: 'user', parts: [gText(content)] }],
+          generationConfig: { maxOutputTokens: 16384, thinkingConfig: { thinkingLevel: 'low' } },
+        }, (t) => send({ type: 'delta', text: t }))
+        if (turn.blocked) throw new UserError('No se pudo procesar esa solicitud.')
         send({ type: 'done' })
       } catch (err) {
         send({ type: 'error', message: errorMessage(err) })
@@ -551,7 +641,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json(405, { error: 'Método no permitido' })
 
-  const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
+  const apiKey = Deno.env.get('GEMINI_API_KEY')
   if (!apiKey) return json(503, { error: 'Falta ANTHROPIC_API_KEY en los secrets de Supabase.' })
 
   const auth = req.headers.get('Authorization') ?? ''
@@ -571,9 +661,8 @@ Deno.serve(async (req) => {
   if ((count ?? 0) >= DAILY_LIMIT) return json(429, { error: `Alcanzaste el límite de ${DAILY_LIMIT} solicitudes en 24 horas` })
   await admin.from('ai_usage').insert({ user_id: user.id, fn: `ia:${action}` })
 
-  const client = new Anthropic({ apiKey, maxRetries: 1 })
   const ctl = new AbortController()
-  const ai: AI = { client, signal: ctl.signal }
+  const ai: AI = { key: apiKey, signal: ctl.signal }
   const today = new Date().toISOString().slice(0, 10)
 
   if (action === 'brief') return brief(ai, ctl, db, body)
@@ -596,9 +685,9 @@ Deno.serve(async (req) => {
         if (!list.length) throw new UserError('Faltan temas')
         const topics = list.map((t, i) => `${i + 1}. ${s(t.month, 7)} ${s(t.title, 300)}`).join('\n')
         // El programa va primero y marcado para caché: los lotes siguientes lo leen más barato.
-        const content: Anthropic.ContentBlockParam[] = [
-          { type: 'text', text: `Programa: ${s(body.title, 200)}\n\nTexto del programa:\n${text || '(sin texto)'}`, cache_control: { type: 'ephemeral' } },
-          { type: 'text', text: `Temas (${list.length}):\n${topics}` },
+        const content: GPart[] = [
+          gText(`Programa: ${s(body.title, 200)}\n\nTexto del programa:\n${text || '(sin texto)'}`),
+          gText(`Temas (${list.length}):\n${topics}`),
         ]
         return await structured(ai, 'plan_detail', content, 16000, 'low')
       }
@@ -711,32 +800,32 @@ Deno.serve(async (req) => {
           s(body.hint, 500) ? `Indicaciones: ${s(body.hint, 500)}` : '',
           people.length ? `Personas registradas en la plataforma (escribe person tal como aparece en el documento):\n${people.join('; ')}` : '',
         ].filter(Boolean).join('\n')
-        const content: Anthropic.ContentBlockParam[] = []
+        const content: GPart[] = []
         const pdf = String(body.pdf ?? '')
         if (pdf) {
           if (pdf.length > MAX_PDF) throw new UserError('El PDF es demasiado grande (máximo 16 MB)')
-          content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } })
+          content.push(gFile('application/pdf', pdf))
         } else {
           const text = s(body.text, 60000)
           if (text.trim().length < 10) throw new UserError('Sube un PDF o pega el texto')
-          content.push({ type: 'text', text })
+          content.push(gText(text))
         }
-        content.push({ type: 'text', text: hint + '\n\nExtrae todas las asignaciones.' })
+        content.push(gText(hint + '\n\nExtrae todas las asignaciones.'))
         return (await structured(ai, 'schedule', content, 32000))
       }
       case 'classes': {
         const hint = `Fecha de hoy ${today}. ${body.month ? `Mes y año del documento si no lo indica: ${s(body.month, 7)}.` : ''}`
-        const content: Anthropic.ContentBlockParam[] = []
+        const content: GPart[] = []
         const pdf = String(body.pdf ?? '')
         if (pdf) {
           if (pdf.length > MAX_PDF) throw new UserError('El PDF es demasiado grande (máximo 16 MB)')
-          content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } })
+          content.push(gFile('application/pdf', pdf))
         } else {
           const text = s(body.text, 60000)
           if (text.trim().length < 10) throw new UserError('Sube un PDF o pega el texto')
-          content.push({ type: 'text', text })
+          content.push(gText(text))
         }
-        content.push({ type: 'text', text: hint + '\n\nExtrae todas las clases.' })
+        content.push(gText(hint + '\n\nExtrae todas las clases.'))
         return (await structured(ai, 'classes', content, 24000))
       }
       case 'draft': {
@@ -848,23 +937,23 @@ Deno.serve(async (req) => {
         const transcript = segs.map((x) => `[${mmss(x.t)}] ${x.text}`).join('\n').slice(0, 120000)
         const sched = cls.start_time && cls.end_time
           ? Math.round((Date.parse(`2000-01-01T${cls.end_time}`) - Date.parse(`2000-01-01T${cls.start_time}`)) / 60000) : null
-        const content: Anthropic.ContentBlockParam[] = []
+        const content: GPart[] = []
         const frames = (Array.isArray(body.frames) ? body.frames : []).slice(0, 8) as Json[]
         let total = 0
         for (const f of frames) {
           const data = String(f.data ?? '')
           total += data.length
           if (!data || total > MAX_PDF) break
-          content.push({ type: 'text', text: `Fotograma en ${mmss(clampInt(f.t, 0, 36000, 0))}` })
-          content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })
+          content.push(gText(`Fotograma en ${mmss(clampInt(f.t, 0, 36000, 0))}`))
+          content.push(gFile('image/jpeg', data))
         }
-        content.push({ type: 'text', text: [
+        content.push(gText([
           `Clase: ${cls.title}${cls.doctor ? `, con ${cls.doctor}` : ''}. Programa: ${prog?.name ?? ''}. Fecha de hoy ${today}.`,
           `Duración del video: ${duration ? `${Math.round(duration / 60)} min` : 'desconocida'}${sched ? `; horario de la clase: ${sched} min` : ''}.`,
           `Audio: volumen promedio ${audio.loudness_db ?? 'desconocido'} dBFS, ${audio.silence_pct}% del tiempo en silencio, ${audio.clipping_pct}% de muestras saturadas.`,
           frames.length ? '' : 'No hay fotogramas.',
           'Transcripción automática:', transcript,
-        ].filter(Boolean).join('\n') })
+        ].filter(Boolean).join('\n')))
         const r = (await withSearch(ai, 'class_review', content, 3)) as Json
         const keys = ['cobertura', 'precision', 'evidencia', 'claridad', 'duracion', 'tecnica']
         const criteria = keys.map((k) => {
@@ -957,10 +1046,10 @@ Deno.serve(async (req) => {
       case 'ocr': {
         const pdf = String(body.pdf ?? '')
         const images = (Array.isArray(body.images) ? body.images : []).slice(0, 20) as Json[]
-        const content: Anthropic.ContentBlockParam[] = []
+        const content: GPart[] = []
         if (pdf) {
           if (pdf.length > MAX_PDF) throw new UserError('PDF demasiado grande (máximo 16 MB)')
-          content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } })
+          content.push(gFile('application/pdf', pdf))
         } else {
           let total = 0
           for (const im of images) {
@@ -968,12 +1057,12 @@ Deno.serve(async (req) => {
             const data = String(im.data ?? '')
             if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(media) || !data) throw new UserError('Imagen no válida')
             total += data.length
-            content.push({ type: 'image', source: { type: 'base64', media_type: media as 'image/jpeg', data } })
+            content.push(gFile(media, data))
           }
           if (!images.length) throw new UserError('Sube un PDF o una imagen')
           if (total > MAX_PDF) throw new UserError('Las imágenes pesan demasiado')
         }
-        content.push({ type: 'text', text: 'Transcribe cada página.' })
+        content.push(gText('Transcribe cada página.'))
         return (await structured(ai, 'ocr', content, 64000, 'low'))
       }
     }

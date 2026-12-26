@@ -1,11 +1,11 @@
 name: Desplegar IA en Supabase
 
-# Pasa la clave de Anthropic guardada en GitHub a Supabase y despliega las
+# Pasa la clave de Gemini guardada en GitHub a Supabase y despliega las
 # Edge Functions (asesor, notas, guia, ia y codigo). Opcionalmente aplica las
 # migraciones pendientes de la base de datos.
 #
 # Secrets (Settings, Secrets and variables, Actions, Repository secrets):
-#   ANTHROPIC_API_KEY      obligatorio, clave de console.anthropic.com
+#   GEMINI_API_KEY         obligatorio, clave de aistudio.google.com (Get API key)
 #   SUPABASE_ACCESS_TOKEN  obligatorio, token personal de supabase.com/dashboard/account/tokens
 #   SUPABASE_URL           obligatorio (ya existe para el sitio), de aquí sale el project ref
 #   SUPABASE_ANON_KEY      opcional aquí, solo para comprobar al final que las funciones responden
@@ -50,11 +50,11 @@ env:
 
 jobs:
   funciones:
-    name: Clave de Anthropic y Edge Functions
+    name: Clave de Gemini y Edge Functions
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
@@ -70,7 +70,7 @@ jobs:
         id: ref
         run: |
           faltan=""
-          [ -z "$ANTHROPIC_API_KEY" ] && faltan="$faltan ANTHROPIC_API_KEY"
+          [ -z "$GEMINI_API_KEY" ] && faltan="$faltan GEMINI_API_KEY"
           [ -z "$SUPABASE_ACCESS_TOKEN" ] && faltan="$faltan SUPABASE_ACCESS_TOKEN"
           [ -z "$SUPABASE_URL" ] && faltan="$faltan SUPABASE_URL"
           if [ -n "$faltan" ]; then
@@ -88,13 +88,13 @@ jobs:
           fi
           echo "Proyecto de Supabase: $ref"
 
-      - name: Comprobar la clave de Anthropic
+      - name: Comprobar la clave de Gemini
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' https://api.anthropic.com/v1/models \
-            -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01')
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://generativelanguage.googleapis.com/v1beta/models \
+            -H "x-goog-api-key: $GEMINI_API_KEY")
           case "$code" in
-            200) echo "La clave de Anthropic es válida." ;;
-            401|403) echo "::error::Anthropic rechazó ANTHROPIC_API_KEY (HTTP $code). Revisa que la copiaste completa desde console.anthropic.com y que la cuenta tenga saldo."; exit 1 ;;
+            200) echo "La clave de Gemini es válida." ;;
+            400|401|403) echo "::error::Google rechazó GEMINI_API_KEY (HTTP $code). Revisa que la copiaste completa desde aistudio.google.com."; exit 1 ;;
             *) echo "::warning::No se pudo comprobar la clave (HTTP $code); se continúa." ;;
           esac
 
@@ -116,7 +116,7 @@ jobs:
         run: |
           f="$RUNNER_TEMP/supabase-secrets.env"
           umask 077
-          echo "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY" > "$f"
+          echo "GEMINI_API_KEY=$GEMINI_API_KEY" > "$f"
           for v in ADVISOR_MODEL ADVISOR_DAILY_LIMIT NOTES_MODEL NOTES_DAILY_LIMIT GUIDE_MODEL GUIDE_DAILY_LIMIT IA_MODEL IA_FAST_MODEL IA_DAILY_LIMIT IA_TIMEOUT_SECONDS RESEND_API_KEY OWNER_EMAIL RESEND_FROM SITE_URL; do
             val="${!v}"
             [ -n "$val" ] && echo "$v=$val" >> "$f"
