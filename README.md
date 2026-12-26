@@ -21,17 +21,17 @@ update public.profiles set role = 'coordinador'
 where id = (select id from auth.users where email = 'correo@ejemplo.com');
 ```
 
-## Inteligencia artificial con tu clave de Anthropic
+## Inteligencia artificial con tu clave de Gemini
 
 Todas las funciones de IA corren en Edge Functions de Supabase (`asesor`, `notas`, `guia`, `ia`), más `codigo` para autorizar administradores de programas. El workflow **Desplegar IA en Supabase** (`.github/workflows/supabase.yml`) toma la clave que guardas en GitHub, la pasa a Supabase como secret y despliega las cinco funciones. La clave nunca llega al navegador.
 
-1. En console.anthropic.com, API Keys, crear una clave (y cargar saldo en Billing).
+1. En aistudio.google.com, Get API key, crear una clave. El nivel gratuito tiene cuotas diarias y Google puede usar lo que se envía para mejorar sus productos; para datos clínicos conviene activar la facturación (nivel de pago) del proyecto de Google Cloud.
 2. En supabase.com/dashboard/account/tokens, crear un Access token.
 3. En GitHub, Settings, Secrets and variables, Actions, Repository secrets, crear:
 
 | Secret | Valor |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | La clave de Anthropic (empieza con `sk-ant-`) |
+| `GEMINI_API_KEY` | La clave de Gemini (empieza con `AIza`) |
 | `SUPABASE_ACCESS_TOKEN` | El token de Supabase del paso 2 (empieza con `sbp_`) |
 | `SUPABASE_URL` y `SUPABASE_ANON_KEY` | Los mismos del sitio; de la URL se obtiene el proyecto |
 | `RESEND_API_KEY` | Clave de resend.com (API Keys), para mandar los códigos de administrador de programas |
@@ -40,7 +40,9 @@ Todas las funciones de IA corren en Edge Functions de Supabase (`asesor`, `notas
 4. En GitHub, Actions, **Desplegar IA en Supabase**, Run workflow. También corre solo cada vez que cambia `supabase/functions` en `main`. Al final comprueba que la clave es válida y que las cinco funciones responden.
 5. Para cambiar de clave, actualiza el secret y vuelve a correr el workflow.
 
-Opcional: en la pestaña Variables (no Secrets) se pueden fijar `ADVISOR_MODEL`, `NOTES_MODEL`, `GUIDE_MODEL`, `IA_MODEL` (por omisión `claude-opus-5-5`) y los límites diarios por usuario `ADVISOR_DAILY_LIMIT` (60), `NOTES_DAILY_LIMIT` (80), `GUIDE_DAILY_LIMIT` (20) e `IA_DAILY_LIMIT` (150), y `IA_TIMEOUT_SECONDS` (140: Supabase corta cada llamada a los 150 s en el plan Free; con un plan de pago, que permite 400 s, se puede subir a 380).
+Sin GitHub: en Supabase, Edge Functions, Secrets, crear `GEMINI_API_KEY`, y en cada función (Edge Functions, la función, Code) pegar su `index.ts` de `supabase/functions` y desplegar.
+
+Opcional: en la pestaña Variables (no Secrets) se pueden fijar `ADVISOR_MODEL`, `NOTES_MODEL`, `GUIDE_MODEL`, `IA_MODEL`, `IA_FAST_MODEL` (por omisión `gemini-3.8-flash`; un valor viejo que empiece con `claude` se ignora) y los límites diarios por usuario `ADVISOR_DAILY_LIMIT` (60), `NOTES_DAILY_LIMIT` (80), `GUIDE_DAILY_LIMIT` (20) e `IA_DAILY_LIMIT` (150), y `IA_TIMEOUT_SECONDS` (140: Supabase corta cada llamada a los 150 s en el plan Free; con un plan de pago, que permite 400 s, se puede subir a 380).
 
 ### Migraciones desde GitHub (opcional)
 

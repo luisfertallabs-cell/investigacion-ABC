@@ -1,17 +1,16 @@
-// Edge Function "asesor": asesor de investigación clínica quirúrgica con Claude.
+// Edge Function "asesor": asesor de investigación clínica quirúrgica con Gemini.
 //
 // Recibe { message, thread_id?, project_id?, page?, topic_id?, stage?, mode?, stage_context? } con el JWT del usuario y responde
 // con un flujo SSE: {type:'thread', id} | {type:'delta', text} | {type:'status', text}
 // | {type:'done'} | {type:'error', message}.
 //
-// Secrets (Supabase, Edge Functions, Secrets): ANTHROPIC_API_KEY (obligatorio),
+// Secrets (Supabase, Edge Functions, Secrets): GEMINI_API_KEY (obligatorio, de aistudio.google.com),
 // ADVISOR_MODEL (opcional), ADVISOR_DAILY_LIMIT (opcional, mensajes por usuario al día).
 // SUPABASE_URL, SUPABASE_ANON_KEY y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase.
 
-import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
-const MODEL = Deno.env.get('ADVISOR_MODEL') ?? 'claude-opus-5-5'
+const MODEL = pickModel(Deno.env.get('ADVISOR_MODEL'), 'gemini-3.8-flash')
 const DAILY_LIMIT = Number(Deno.env.get('ADVISOR_DAILY_LIMIT') ?? '60')
 const HISTORY_LIMIT = 40
 
@@ -40,7 +39,7 @@ Tu trabajo es discutir con el equipo, en tiempo real, ideas de artículos, propu
 Reglas:
 1. Responde en español de México, con tono formal y cercano.
 2. Nunca pidas ni aceptes nombre, expediente, CURP ni otros datos identificables de pacientes. Si alguien los comparte, pide que los retiren y trabaja solo con folios o datos agregados.
-3. Cuando cites literatura, usa solo referencias que puedas verificar. Si tienes la búsqueda web disponible y la pregunta depende de evidencia reciente, búscala en PubMed, revistas o guías y menciona la fuente. Nunca inventes autores, títulos, DOI ni cifras.
+3. Cuando cites literatura, usa solo referencias que puedas verificar. Si tienes la búsqueda en Google disponible y la pregunta depende de evidencia reciente, búscala en PubMed, revistas o guías y menciona la fuente. Nunca inventes autores, títulos, DOI ni cifras.
 4. Distingue lo que es evidencia de lo que es tu opinión experta. Si falta información para responder bien, haz una o dos preguntas precisas.
 5. Sé conciso y estructurado: párrafos cortos, encabezados breves cuando ayuden, listas numeradas en lugar de viñetas y tablas en markdown cuando comparen opciones. No uses guiones largos ni cortos como separadores.
 6. Si el proyecto tiene contexto en esta conversación (título, fase, equipo, variables, plan), úsalo para personalizar el consejo y señala tareas atrasadas o roles sin asignar.
@@ -51,6 +50,136 @@ También eres el asistente de la plataforma en su conjunto, siempre disponible e
 9. Cuando haya fragmentos de sus fuentes, úsalos y cítalos como (fuente, página).
 10. Puedes crear pendientes en su agenda y tarjetas de estudio con tus herramientas, solo cuando lo pida o lo acepte. Confirma en una línea lo que guardaste.
 11. Si pregunta cómo usar la plataforma: Estudio (planes, temas, tarjetas, evaluaciones, presentaciones, fuentes), Investigación (proyectos, seguimiento, referencias, documentos, congresos), Agenda, Pacientes y Comunidad (programas y mensajes).`
+
+// Cliente mínimo de la API de Gemini (REST, sin SDK) ------------------------------------
+// Va incluido en cada función para que cada index.ts se pueda pegar solo en el dashboard.
+
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
+type GPart = Record<string, unknown>
+type GMsg = { role: 'user' | 'model'; parts: GPart[] }
+type GTurn = {
+  parts: GPart[]
+  text: string
+  calls: { name: string; args: Record<string, unknown>; id?: string }[]
+  finish: string
+  blocked: boolean
+  sources: Map<string, string>
+}
+
+class GeminiError extends Error {
+  constructor(public status: number, public detail: string) { super(`Gemini ${status}: ${detail.slice(0, 500)}`) }
+}
+
+/** Ignora valores de modelo heredados de Claude (variables viejas) y usa el de Gemini. */
+function pickModel(v: string | undefined, fallback: string) { return v && !/^claude/i.test(v.trim()) ? v.trim() : fallback }
+
+/** Gemini acepta JSON Schema, pero no todas las palabras clave: se quitan las que no usa. */
+function gSchema(s: unknown): unknown {
+  if (Array.isArray(s)) return s.map(gSchema)
+  if (!s || typeof s !== 'object') return s
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(s as Record<string, unknown>)) {
+    if (k === 'additionalProperties' || k === 'strict') continue
+    out[k] = gSchema(v)
+  }
+  return out
+}
+
+/** Texto, o una lista de partes (texto, PDF o imágenes en base64). */
+const gText = (text: string): GPart => ({ text })
+const gFile = (mimeType: string, data: string): GPart => ({ inlineData: { mimeType, data } })
+
+/** Une turnos seguidos del mismo rol y empieza siempre con el usuario, como pide la API. */
+function gConvo(msgs: GMsg[]) {
+  const out: GMsg[] = []
+  for (const m of msgs) {
+    if (!m.parts.length) continue
+    const last = out[out.length - 1]
+    if (last && last.role === m.role) last.parts.push(...m.parts)
+    else out.push({ role: m.role, parts: [...m.parts] })
+  }
+  while (out.length && out[0].role !== 'user') out.shift()
+  return out
+}
+
+const BLOCKED = ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY', 'RECITATION']
+
+/**
+ * Llama a Gemini en flujo (SSE) y junta la respuesta. onText recibe cada fragmento de texto
+ * visible y onSearch avisa cuando el modelo busca en Google.
+ */
+async function gemini(
+  key: string,
+  model: string,
+  body: Record<string, unknown>,
+  opts: { signal?: AbortSignal; onText?: (t: string) => void; onSearch?: () => void } = {},
+): Promise<GTurn> {
+  const r = await fetch(`${GEMINI_URL}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: opts.signal,
+  })
+  if (!r.ok || !r.body) throw new GeminiError(r.status, await r.text().catch(() => ''))
+  const turn: GTurn = { parts: [], text: '', calls: [], finish: '', blocked: false, sources: new Map() }
+  let searched = false
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buf = ''
+  const handle = (line: string) => {
+    if (!line.startsWith('data:')) return
+    const raw = line.slice(5).trim()
+    if (!raw || raw === '[DONE]') return
+    const ev = JSON.parse(raw) as Record<string, any>
+    if (ev.promptFeedback?.blockReason) turn.blocked = true
+    const cand = ev.candidates?.[0]
+    if (!cand) return
+    for (const p of (cand.content?.parts ?? []) as GPart[]) {
+      if (p.thought) continue // resumen del razonamiento: no se muestra ni se reenvía
+      turn.parts.push(p)
+      if (typeof p.text === 'string' && p.text) {
+        turn.text += p.text
+        opts.onText?.(p.text)
+      }
+      const fc = p.functionCall as { name?: string; args?: Record<string, unknown>; id?: string } | undefined
+      if (fc?.name) turn.calls.push({ name: fc.name, args: fc.args ?? {}, id: fc.id })
+    }
+    const gm = cand.groundingMetadata
+    if (gm) {
+      if (!searched && (gm.webSearchQueries?.length || gm.groundingChunks?.length)) { searched = true; opts.onSearch?.() }
+      for (const c of (gm.groundingChunks ?? []) as { web?: { uri?: string; title?: string } }[]) {
+        if (c.web?.uri) turn.sources.set(c.web.uri, c.web.title || c.web.uri)
+      }
+    }
+    if (cand.finishReason) {
+      turn.finish = String(cand.finishReason)
+      if (BLOCKED.includes(turn.finish)) turn.blocked = true
+    }
+  }
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += value
+    let i: number
+    while ((i = buf.indexOf('\n')) >= 0) {
+      handle(buf.slice(0, i).replace(/\r$/, ''))
+      buf = buf.slice(i + 1)
+    }
+  }
+  if (buf.trim()) handle(buf.trim())
+  return turn
+}
+
+/** Mensaje claro para el usuario a partir de un error de Gemini. */
+function geminiMessage(err: unknown, what = 'La IA') {
+  if (err instanceof GeminiError) {
+    if (err.status === 429) return `${what} está saturada o se alcanzó la cuota de Gemini. Intenta en un minuto.`
+    if (err.status === 401 || err.status === 403 || /API key|API_KEY/i.test(err.detail)) return 'La clave de Gemini no es válida o no tiene acceso a ese modelo.'
+    if (err.status === 404) return 'El modelo de Gemini configurado no existe. Revisa las variables *_MODEL en Supabase.'
+    if (err.status === 400) return 'La solicitud no se pudo procesar (revisa el tamaño del documento o de las imágenes).'
+    if (err.status >= 500) return `${what} no está disponible por el momento. Intenta de nuevo.`
+  }
+  return ''
+}
 
 type Json = Record<string, unknown>
 
@@ -306,13 +435,12 @@ async function sourceSnippets(db: SupabaseClient, q: string) {
   return 'Fragmentos de sus fuentes de estudio que pueden ser relevantes:\n' + rows.map((r) => `${r.title}${r.page ? `, p. ${r.page}` : ''}: ${r.content.slice(0, 1800)}`).join('\n\n')
 }
 
-const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
-  { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
+// Herramientas propias (function calling de Gemini). La búsqueda en Google se agrega aparte.
+const TOOL_DEFS = [
   {
     name: 'buscar_pubmed',
     description: 'Busca artículos reales en PubMed (E-utilities) y devuelve PMID, DOI, autores, revista y año. Úsala antes de citar cualquier artículo. Construye la búsqueda en inglés con términos MeSH y libres; puedes usar filtros como "systematic review"[pt].',
-    strict: true,
-    input_schema: {
+    parameters: {
       type: 'object', additionalProperties: false, required: ['query', 'max', 'years'],
       properties: {
         query: { type: 'string', description: 'Búsqueda en sintaxis de PubMed' },
@@ -324,8 +452,7 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: 'verificar_cita',
     description: 'Comprueba que una cita existe: por PMID en PubMed o por DOI en CrossRef. Úsala cuando el usuario mencione una referencia o antes de recomendar una que viste en la web.',
-    strict: true,
-    input_schema: {
+    parameters: {
       type: 'object', additionalProperties: false, required: ['pmid', 'doi'],
       properties: { pmid: { type: 'string', description: 'PMID o vacío' }, doi: { type: 'string', description: 'DOI o vacío' } },
     },
@@ -333,8 +460,7 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: 'agregar_referencias',
     description: 'Agrega artículos de PubMed a las referencias del proyecto (o personales si no hay proyecto). Solo con PMID y solo si el usuario lo pide o lo acepta.',
-    strict: true,
-    input_schema: {
+    parameters: {
       type: 'object', additionalProperties: false, required: ['pmids'],
       properties: { pmids: { type: 'array', items: { type: 'string' } } },
     },
@@ -342,8 +468,7 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: 'crear_pendiente',
     description: 'Guarda un pendiente en la agenda personal del usuario. Úsala solo si el usuario lo pide o lo acepta.',
-    strict: true,
-    input_schema: {
+    parameters: {
       type: 'object', additionalProperties: false, required: ['title', 'date', 'time', 'category', 'notes'],
       properties: {
         title: { type: 'string', description: 'Texto breve del pendiente' },
@@ -357,15 +482,14 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: 'crear_tarjetas',
     description: 'Guarda tarjetas de estudio (pregunta y respuesta) en el mazo del usuario para repetición espaciada. Úsala solo si el usuario lo pide o lo acepta.',
-    strict: true,
-    input_schema: {
+    parameters: {
       type: 'object', additionalProperties: false, required: ['cards'],
       properties: {
         cards: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['front', 'back'], properties: { front: { type: 'string' }, back: { type: 'string' } } } },
       },
     },
   },
-]
+].map((t) => ({ ...t, parameters: gSchema(t.parameters) }))
 
 async function runTool(db: SupabaseClient, uid: string, name: string, input: Json, topicId: string | null, projectId: string | null, known: Known) {
   if (name === 'buscar_pubmed') {
@@ -437,8 +561,8 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json(405, { error: 'Método no permitido' })
 
-  const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
-  if (!apiKey) return json(503, { error: 'El asesor no está configurado. Falta ANTHROPIC_API_KEY en los secrets de Supabase.' })
+  const apiKey = Deno.env.get('GEMINI_API_KEY')
+  if (!apiKey) return json(503, { error: 'El asesor no está configurado. Falta GEMINI_API_KEY en los secrets de Supabase.' })
 
   const auth = req.headers.get('Authorization') ?? ''
   const url = Deno.env.get('SUPABASE_URL')!
@@ -488,17 +612,15 @@ Deno.serve(async (req) => {
   }
   const label = (id: string | null, text: string) => (shared ? `[${names.get(id ?? '') ?? 'Integrante'}]: ${text}` : text)
 
-  const messages: Anthropic.Beta.BetaMessageParam[] = (history ?? []).reverse().map((m) => ({
-    role: m.role as 'user' | 'assistant',
-    content: m.role === 'user' ? label(m.author_id, m.content) : m.content,
+  const messages: GMsg[] = (history ?? []).reverse().map((m) => ({
+    role: m.role === 'user' ? 'user' as const : 'model' as const,
+    parts: [gText(m.role === 'user' ? label(m.author_id, m.content) : m.content)],
   }))
-  messages.push({ role: 'user', content: label(user.id, message) })
-  // La API requiere iniciar con un turno de usuario.
-  while (messages.length && messages[0].role !== 'user') messages.shift()
+  messages.push({ role: 'user', parts: [gText(label(user.id, message))] })
 
-  const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }]
+  const system: { text: string }[] = [{ text: SYSTEM }]
   if (thread.project_id) {
-    system.push({ type: 'text', text: ASESORA })
+    system.push({ text: ASESORA })
     const [ctx, congresses, marks] = await Promise.all([
       projectContext(db, thread.project_id),
       upcomingCongresses(db),
@@ -509,7 +631,7 @@ Deno.serve(async (req) => {
     if (done.length) extra.push(`Puntos de la lista de verificación ya marcados: ${done.join(', ')}`)
     if (body.stage_context) extra.push(`Etapa en la que piden ayuda:\n${String(body.stage_context).slice(0, 3000)}`)
     if (body.mode && MODES[body.mode]) extra.push(MODES[body.mode])
-    system.push({ type: 'text', text: extra.filter(Boolean).join('\n\n') })
+    system.push({ text: extra.filter(Boolean).join('\n\n') })
   } else {
     const parts = [await userContext(db, user.id)]
     if (body.page) parts.push(`El usuario está en la pantalla: ${String(body.page).slice(0, 200)}`)
@@ -520,12 +642,11 @@ Deno.serve(async (req) => {
     }
     const snip = await sourceSnippets(db, message)
     if (snip) parts.push(snip)
-    system.push({ type: 'text', text: parts.join('\n\n') })
+    system.push({ text: parts.join('\n\n') })
   }
   const topicForTools = !thread.project_id && body.topic_id ? String(body.topic_id).slice(0, 40) : null
   const known: Known = new Map() // PMID y DOI que ya salieron de PubMed o CrossRef en este turno
 
-  const client = new Anthropic({ apiKey })
   const threadId = thread.id
 
   const stream = new ReadableStream({
@@ -534,51 +655,47 @@ Deno.serve(async (req) => {
       let answer = ''
       const sources = new Map<string, string>()
       try {
-        const convo = [...messages]
-        // pause_turn: la búsqueda web puede pausar el turno; se reanuda hasta 4 veces.
+        const convo = gConvo(messages)
+        let search = true // si el modelo no acepta Google Search junto con herramientas propias, se quita
         for (let round = 0; round < 8; round++) {
-          const s = client.beta.messages.stream({
-            model: MODEL,
-            max_tokens: 16000,
-            betas: ['server-side-fallback-2026-07-01'],
-            fallbacks: 'default',
-            thinking: { type: 'adaptive' },
-            output_config: { effort: 'high' },
-            system,
-            messages: convo,
-            tools: TOOLS,
-          })
-          for await (const ev of s) {
-            if (ev.type === 'content_block_start' && ev.content_block.type === 'server_tool_use') {
-              controller.enqueue(sse({ type: 'status', text: 'Consultando la literatura' }))
-            } else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
-              answer += ev.delta.text
-              controller.enqueue(sse({ type: 'delta', text: ev.delta.text }))
-            } else if (ev.type === 'content_block_delta' && ev.delta.type === 'citations_delta') {
-              const c = ev.delta.citation as { url?: string; title?: string }
-              if (c.url) sources.set(c.url, c.title ?? c.url)
-            }
+          const req = {
+            systemInstruction: { parts: system.map((x) => gText(x.text)) },
+            contents: convo,
+            tools: [...(search ? [{ googleSearch: {} }] : []), { functionDeclarations: TOOL_DEFS }],
+            generationConfig: { maxOutputTokens: 32768, thinkingConfig: { thinkingLevel: 'high' } },
           }
-          const final = await s.finalMessage()
-          if (final.stop_reason === 'refusal') {
+          const hooks = {
+            onText: (t: string) => { answer += t; controller.enqueue(sse({ type: 'delta', text: t })) },
+            onSearch: () => controller.enqueue(sse({ type: 'status', text: 'Consultando la literatura' })),
+          }
+          let out: GTurn
+          try {
+            out = await gemini(apiKey, MODEL, req, hooks)
+          } catch (err) {
+            if (!(search && err instanceof GeminiError && err.status === 400 && !answer)) throw err
+            console.error('Sin Google Search junto con herramientas propias', err)
+            search = false
+            round--
+            continue
+          }
+          for (const [u, t] of out.sources) sources.set(u, t)
+          if (out.blocked) {
             const note = '\n\nNo puedo ayudar con esa solicitud. Reformúlala con un enfoque de investigación clínica.'
             answer += note
             controller.enqueue(sse({ type: 'delta', text: note }))
             break
           }
-          if (final.stop_reason === 'tool_use') {
-            const calls = final.content.filter((b) => b.type === 'tool_use') as Anthropic.Beta.BetaToolUseBlock[]
-            const lookup = calls.every((c) => c.name === 'buscar_pubmed' || c.name === 'verificar_cita')
-            controller.enqueue(sse({ type: 'status', text: lookup ? 'Buscando en PubMed' : 'Guardando' }))
-            const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
-            for (const c of calls) results.push({ type: 'tool_result', tool_use_id: c.id, content: await runTool(db, user.id, c.name, c.input as Json, topicForTools, thread.project_id, known) })
-            convo.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] })
-            convo.push({ role: 'user', content: results })
-            if (answer && !answer.endsWith('\n')) { answer += '\n\n'; controller.enqueue(sse({ type: 'delta', text: '\n\n' })) }
-            continue
+          if (!out.calls.length) break
+          const lookup = out.calls.every((c) => c.name === 'buscar_pubmed' || c.name === 'verificar_cita')
+          controller.enqueue(sse({ type: 'status', text: lookup ? 'Buscando en PubMed' : 'Guardando' }))
+          const results: GPart[] = []
+          for (const c of out.calls) {
+            const result = await runTool(db, user.id, c.name, c.args as Json, topicForTools, thread.project_id, known)
+            results.push({ functionResponse: { ...(c.id ? { id: c.id } : {}), name: c.name, response: { result } } })
           }
-          if (final.stop_reason !== 'pause_turn') break
-          convo.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] })
+          convo.push({ role: 'model', parts: out.parts })
+          convo.push({ role: 'user', parts: results })
+          if (answer && !answer.endsWith('\n')) { answer += '\n\n'; controller.enqueue(sse({ type: 'delta', text: '\n\n' })) }
         }
         if (sources.size) {
           const list = '\n\n**Fuentes**\n' + [...sources].map(([u, t], i) => `${i + 1}. [${t}](${u})`).join('\n')
@@ -595,9 +712,7 @@ Deno.serve(async (req) => {
         controller.enqueue(sse({ type: 'done' }))
       } catch (err) {
         console.error(err)
-        let msg = 'El asesor no respondió. Intenta de nuevo.'
-        if (err instanceof Anthropic.RateLimitError) msg = 'El asesor está saturado. Intenta en un minuto.'
-        else if (err instanceof Anthropic.AuthenticationError) msg = 'La clave de Anthropic no es válida.'
+        const msg = geminiMessage(err, 'El asesor') || 'El asesor no respondió. Intenta de nuevo.'
         if (answer.trim()) await admin.from('advisor_messages').insert({ thread_id: threadId, role: 'assistant', content: answer })
         controller.enqueue(sse({ type: 'error', message: msg }))
       } finally {

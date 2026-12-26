@@ -10,12 +10,11 @@
 // Nombre e ISH nunca se envían al modelo; si aparecen en el texto se sustituyen.
 // Las referencias del pie de página salen solo de resultados reales de búsqueda.
 //
-// Secrets: ANTHROPIC_API_KEY (obligatorio), NOTES_MODEL y NOTES_DAILY_LIMIT (opcionales).
+// Secrets: GEMINI_API_KEY (obligatorio, de aistudio.google.com), NOTES_MODEL y NOTES_DAILY_LIMIT (opcionales).
 
-import Anthropic from 'npm:@anthropic-ai/sdk@^1.19.0'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const MODEL = Deno.env.get('NOTES_MODEL') ?? 'claude-opus-5-5'
+const MODEL = pickModel(Deno.env.get('NOTES_MODEL'), 'gemini-3.8-flash')
 const DAILY_LIMIT = Number(Deno.env.get('NOTES_DAILY_LIMIT') ?? '80')
 const PRIOR_LIMIT = 30
 const MAX_IMAGES = 6
@@ -53,8 +52,138 @@ Reglas:
 3. Usa las notas previas como memoria acumulada del paciente: mantén la continuidad de diagnósticos, días de estancia, días postoperatorios y tratamientos.
 4. El paciente se identifica solo como "el paciente" o "la paciente". El sistema agrega nombre e identificador fuera de la nota; no los escribas ni los pidas.
 5. Formato en markdown: título de la nota en negritas, secciones con encabezados cortos en negritas, listas numeradas cuando ayuden y tablas para laboratorios seriados. No uses guiones largos ni cortos como separadores.
-6. Al terminar la nota, busca en la web una a tres guías internacionales o artículos de alto nivel que respalden la conducta terapéutica quirúrgica del caso (por ejemplo WSES, SAGES, ERAS Society, Tokyo Guidelines, IDSA, ACS, NICE, ESCP, revisiones Cochrane o artículos en PubMed). Después escribe una sección "**Sustento de la conducta**" con una o dos líneas por fuente que expliquen qué recomienda y cómo aplica a este paciente. No escribas URL ni enlaces: el sistema agrega al pie las referencias verificadas de tu búsqueda. Si no encuentras fuentes pertinentes, omite esa sección.
+6. Al terminar la nota, busca en Google una a tres guías internacionales o artículos de alto nivel que respalden la conducta terapéutica quirúrgica del caso (por ejemplo WSES, SAGES, ERAS Society, Tokyo Guidelines, IDSA, ACS, NICE, ESCP, revisiones Cochrane o artículos en PubMed). Después escribe una sección "**Sustento de la conducta**" con una o dos líneas por fuente que expliquen qué recomienda y cómo aplica a este paciente. No escribas URL ni enlaces: el sistema agrega al pie las referencias verificadas de tu búsqueda. Si no encuentras fuentes pertinentes, omite esa sección.
 7. Eres un apoyo de documentación; el médico responsable revisa, corrige y firma la nota.`
+
+// Cliente mínimo de la API de Gemini (REST, sin SDK) ------------------------------------
+// Va incluido en cada función para que cada index.ts se pueda pegar solo en el dashboard.
+
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
+type GPart = Record<string, unknown>
+type GMsg = { role: 'user' | 'model'; parts: GPart[] }
+type GTurn = {
+  parts: GPart[]
+  text: string
+  calls: { name: string; args: Record<string, unknown>; id?: string }[]
+  finish: string
+  blocked: boolean
+  sources: Map<string, string>
+}
+
+class GeminiError extends Error {
+  constructor(public status: number, public detail: string) { super(`Gemini ${status}: ${detail.slice(0, 500)}`) }
+}
+
+/** Ignora valores de modelo heredados de Claude (variables viejas) y usa el de Gemini. */
+function pickModel(v: string | undefined, fallback: string) { return v && !/^claude/i.test(v.trim()) ? v.trim() : fallback }
+
+/** Gemini acepta JSON Schema, pero no todas las palabras clave: se quitan las que no usa. */
+function gSchema(s: unknown): unknown {
+  if (Array.isArray(s)) return s.map(gSchema)
+  if (!s || typeof s !== 'object') return s
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(s as Record<string, unknown>)) {
+    if (k === 'additionalProperties' || k === 'strict') continue
+    out[k] = gSchema(v)
+  }
+  return out
+}
+
+/** Texto, o una lista de partes (texto, PDF o imágenes en base64). */
+const gText = (text: string): GPart => ({ text })
+const gFile = (mimeType: string, data: string): GPart => ({ inlineData: { mimeType, data } })
+
+/** Une turnos seguidos del mismo rol y empieza siempre con el usuario, como pide la API. */
+function gConvo(msgs: GMsg[]) {
+  const out: GMsg[] = []
+  for (const m of msgs) {
+    if (!m.parts.length) continue
+    const last = out[out.length - 1]
+    if (last && last.role === m.role) last.parts.push(...m.parts)
+    else out.push({ role: m.role, parts: [...m.parts] })
+  }
+  while (out.length && out[0].role !== 'user') out.shift()
+  return out
+}
+
+const BLOCKED = ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY', 'RECITATION']
+
+/**
+ * Llama a Gemini en flujo (SSE) y junta la respuesta. onText recibe cada fragmento de texto
+ * visible y onSearch avisa cuando el modelo busca en Google.
+ */
+async function gemini(
+  key: string,
+  model: string,
+  body: Record<string, unknown>,
+  opts: { signal?: AbortSignal; onText?: (t: string) => void; onSearch?: () => void } = {},
+): Promise<GTurn> {
+  const r = await fetch(`${GEMINI_URL}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: opts.signal,
+  })
+  if (!r.ok || !r.body) throw new GeminiError(r.status, await r.text().catch(() => ''))
+  const turn: GTurn = { parts: [], text: '', calls: [], finish: '', blocked: false, sources: new Map() }
+  let searched = false
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buf = ''
+  const handle = (line: string) => {
+    if (!line.startsWith('data:')) return
+    const raw = line.slice(5).trim()
+    if (!raw || raw === '[DONE]') return
+    const ev = JSON.parse(raw) as Record<string, any>
+    if (ev.promptFeedback?.blockReason) turn.blocked = true
+    const cand = ev.candidates?.[0]
+    if (!cand) return
+    for (const p of (cand.content?.parts ?? []) as GPart[]) {
+      if (p.thought) continue // resumen del razonamiento: no se muestra ni se reenvía
+      turn.parts.push(p)
+      if (typeof p.text === 'string' && p.text) {
+        turn.text += p.text
+        opts.onText?.(p.text)
+      }
+      const fc = p.functionCall as { name?: string; args?: Record<string, unknown>; id?: string } | undefined
+      if (fc?.name) turn.calls.push({ name: fc.name, args: fc.args ?? {}, id: fc.id })
+    }
+    const gm = cand.groundingMetadata
+    if (gm) {
+      if (!searched && (gm.webSearchQueries?.length || gm.groundingChunks?.length)) { searched = true; opts.onSearch?.() }
+      for (const c of (gm.groundingChunks ?? []) as { web?: { uri?: string; title?: string } }[]) {
+        if (c.web?.uri) turn.sources.set(c.web.uri, c.web.title || c.web.uri)
+      }
+    }
+    if (cand.finishReason) {
+      turn.finish = String(cand.finishReason)
+      if (BLOCKED.includes(turn.finish)) turn.blocked = true
+    }
+  }
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += value
+    let i: number
+    while ((i = buf.indexOf('\n')) >= 0) {
+      handle(buf.slice(0, i).replace(/\r$/, ''))
+      buf = buf.slice(i + 1)
+    }
+  }
+  if (buf.trim()) handle(buf.trim())
+  return turn
+}
+
+/** Mensaje claro para el usuario a partir de un error de Gemini. */
+function geminiMessage(err: unknown, what = 'La IA') {
+  if (err instanceof GeminiError) {
+    if (err.status === 429) return `${what} está saturada o se alcanzó la cuota de Gemini. Intenta en un minuto.`
+    if (err.status === 401 || err.status === 403 || /API key|API_KEY/i.test(err.detail)) return 'La clave de Gemini no es válida o no tiene acceso a ese modelo.'
+    if (err.status === 404) return 'El modelo de Gemini configurado no existe. Revisa las variables *_MODEL en Supabase.'
+    if (err.status === 400) return 'La solicitud no se pudo procesar (revisa el tamaño del documento o de las imágenes).'
+    if (err.status >= 500) return `${what} no está disponible por el momento. Intenta de nuevo.`
+  }
+  return ''
+}
 
 type Json = Record<string, unknown>
 const sse = (obj: Json) => new TextEncoder().encode(`data: ${JSON.stringify(obj)}\n\n`)
@@ -80,8 +209,8 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json(405, { error: 'Método no permitido' })
 
-  const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
-  if (!apiKey) return json(503, { error: 'Las notas no están configuradas. Falta ANTHROPIC_API_KEY en los secrets de Supabase.' })
+  const apiKey = Deno.env.get('GEMINI_API_KEY')
+  if (!apiKey) return json(503, { error: 'Las notas no están configuradas. Falta GEMINI_API_KEY en los secrets de Supabase.' })
 
   const auth = req.headers.get('Authorization') ?? ''
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } } })
@@ -127,56 +256,35 @@ Deno.serve(async (req) => {
       : 'Sin notas previas.',
   ].filter(Boolean).join('\n')
 
-  const userContent: Anthropic.Beta.BetaContentBlockParam[] = [
-    ...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.media_type as 'image/jpeg', data: i.data } })),
+  const userContent: GPart[] = [
+    ...images.map((i) => gFile(i.media_type, i.data)),
     {
-      type: 'text',
       text: `${context}\n\nRedacta la ${KINDS[kind].toLowerCase()} con los datos de hoy${images.length ? ` y las ${images.length} imágenes adjuntas` : ''}.` +
         (kind === 'ingreso' ? ' Toma como referencia las notas de urgencias previas.' : '') +
         `\n\nDatos dictados por el residente:\n${text ? clean(text) : '(sin texto adicional)'}`,
     },
   ]
 
-  const client = new Anthropic({ apiKey })
   const stream = new ReadableStream({
     async start(controller) {
       let answer = ''
-      const sources = new Map<string, string>()
+      let sources = new Map<string, string>()
       try {
-        const convo: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: userContent }]
         controller.enqueue(sse({ type: 'status', text: 'Redactando la nota' }))
-        for (let round = 0; round < 5; round++) {
-          const s = client.beta.messages.stream({
-            model: MODEL,
-            max_tokens: 16000,
-            betas: ['server-side-fallback-2026-07-01'],
-            fallbacks: 'default',
-            thinking: { type: 'adaptive' },
-            output_config: { effort: 'high' },
-            system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
-            messages: convo,
-            tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 4 }],
-          })
-          for await (const ev of s) {
-            if (ev.type === 'content_block_start' && ev.content_block.type === 'server_tool_use') {
-              controller.enqueue(sse({ type: 'status', text: 'Buscando guías y artículos' }))
-            } else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
-              answer += ev.delta.text
-              controller.enqueue(sse({ type: 'delta', text: ev.delta.text }))
-            } else if (ev.type === 'content_block_delta' && ev.delta.type === 'citations_delta') {
-              const c = ev.delta.citation as { url?: string; title?: string }
-              if (c.url) sources.set(c.url, c.title ?? c.url)
-            }
-          }
-          const final = await s.finalMessage()
-          if (final.stop_reason === 'refusal') {
-            const note = '\n\nNo pude redactar esta nota. Revisa el contenido e intenta de nuevo.'
-            answer += note
-            controller.enqueue(sse({ type: 'delta', text: note }))
-            break
-          }
-          if (final.stop_reason !== 'pause_turn') break
-          convo.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] })
+        const out = await gemini(apiKey, MODEL, {
+          systemInstruction: { parts: [gText(SYSTEM)] },
+          contents: [{ role: 'user', parts: userContent }],
+          tools: [{ googleSearch: {} }],
+          generationConfig: { maxOutputTokens: 32768, thinkingConfig: { thinkingLevel: 'high' } },
+        }, {
+          onText: (t) => { answer += t; controller.enqueue(sse({ type: 'delta', text: t })) },
+          onSearch: () => controller.enqueue(sse({ type: 'status', text: 'Buscando guías y artículos' })),
+        })
+        sources = out.sources
+        if (out.blocked) {
+          const note = '\n\nNo pude redactar esta nota. Revisa el contenido e intenta de nuevo.'
+          answer += note
+          controller.enqueue(sse({ type: 'delta', text: note }))
         }
         if (sources.size) {
           const list = '\n\n**Referencias**\n' + [...sources].slice(0, 6).map(([u, t], i) => `${i + 1}. [${t}](${u})`).join('\n')
@@ -193,10 +301,8 @@ Deno.serve(async (req) => {
         controller.enqueue(sse({ type: 'done' }))
       } catch (err) {
         console.error(err)
-        let msg = 'No se pudo redactar la nota. Intenta de nuevo.'
-        if (err instanceof Anthropic.RateLimitError) msg = 'El servicio está saturado. Intenta en un minuto.'
-        else if (err instanceof Anthropic.AuthenticationError) msg = 'La clave de Anthropic no es válida.'
-        else if (err instanceof Anthropic.BadRequestError) msg = 'Alguna imagen no se pudo leer. Prueba con otra foto.'
+        let msg = geminiMessage(err, 'El servicio') || 'No se pudo redactar la nota. Intenta de nuevo.'
+        if (err instanceof GeminiError && err.status === 400) msg = 'Alguna imagen no se pudo leer. Prueba con otra foto.'
         controller.enqueue(sse({ type: 'error', message: msg }))
       } finally {
         controller.close()
